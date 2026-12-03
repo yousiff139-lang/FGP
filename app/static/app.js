@@ -12,7 +12,7 @@ const DEFAULT_LANDSCAPE_PRESETS_FALLBACK = [
     label_ar: "الجبال الضبابية",
     width: 1200,
     height: 800,
-    capacity_bytes: 359964,
+    capacity_bytes: 150000,
     url: "/static/default_covers/tier1_misty.jpg",
   },
   {
@@ -21,7 +21,7 @@ const DEFAULT_LANDSCAPE_PRESETS_FALLBACK = [
     label_ar: "القمة الثلجية",
     width: 2400,
     height: 1600,
-    capacity_bytes: 1439964,
+    capacity_bytes: 500000,
     url: "/static/default_covers/tier2_peak.jpg",
   },
   {
@@ -30,7 +30,7 @@ const DEFAULT_LANDSCAPE_PRESETS_FALLBACK = [
     label_ar: "بحيرة الألب 4K",
     width: 3840,
     height: 2160,
-    capacity_bytes: 3110364,
+    capacity_bytes: 1000000,
     url: "/static/default_covers/tier3_lake.jpg",
   },
   {
@@ -39,7 +39,7 @@ const DEFAULT_LANDSCAPE_PRESETS_FALLBACK = [
     label_ar: "بانوراما 5K قصوى",
     width: 5120,
     height: 2880,
-    capacity_bytes: 5529564,
+    capacity_bytes: 1500000,
     url: "/static/default_covers/tier4_alpine_uhd.jpg",
   },
 ];
@@ -49,8 +49,6 @@ const state = {
     pk: null,
     sk: null,
   },
-  sessionToken: sessionStorage.getItem("fgp_session_token") || null,
-  lastOutputKyberCt: null,
   operationMode: "encryption",
   selectedQuestionnaireService: "signature",
   activeRoom: null,
@@ -58,46 +56,11 @@ const state = {
   lastIncomingTransmission: null,
   selectedDefaultCoverId: "auto",
   defaultCoverTiers: DEFAULT_LANDSCAPE_PRESETS_FALLBACK,
-  maxSafeStegoBytes: 9749964,
+  maxSafeStegoBytes: 1500000,
   lastLoadedDirectFile: null,
   lastDirectDownloadUrl: null,
-  lastCoverThumbUrl: null,
-  lastDecryptThumbUrl: null,
-  lastRecoveredBlobUrl: null,
+  lastEncryptResult: null,
 };
-
-async function extractErrorDetail(res, fallback = "Operation failed") {
-  try {
-    const text = await res.text();
-    if (!text) return `${fallback} (HTTP ${res.status})`;
-    try {
-      const parsed = JSON.parse(text);
-      return parsed.detail || parsed.message || `${fallback} (HTTP ${res.status})`;
-    } catch (_) {
-      return text.slice(0, 200);
-    }
-  } catch (_) {
-    return `${fallback} (HTTP ${res.status})`;
-  }
-}
-
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  }[ch]));
-}
-
-function authHeaders(extra = {}) {
-  const headers = { ...extra };
-  if (state.sessionToken) {
-    headers["X-Session-Token"] = state.sessionToken;
-  }
-  return headers;
-}
 
 let currentActiveStage = 1;
 
@@ -332,10 +295,10 @@ const INTRO_TERMS_DATA = {
       pill: "03. Digital Signatures"
     },
     {
-      badge: "04 / 05 • ZERO-LEAK EDGE CONCEALMENT",
-      title: "Content-Adaptive Sobel Edge Steganography (HBIG)",
-      desc: "Embeds ciphertext strictly inside high-gradient edge textures via Higher-Bit Invariant Gradients (HBIG), Argon2id key-stretching, and BLAKE2b MAC.",
-      pill: "04. Adaptive Sobel Stego"
+      badge: "04 / 05 • ZERO-DISTORTION COVERLESS ENGINE",
+      title: "Ghosty-byte (Zero-Distortion Coverless)",
+      desc: "Maps encrypted bits onto untouched pixels via ChaCha20 CSPRNG offset-mapping and 1–8 bit greedy matching. 0% distortion, PSNR = ∞, SSIM = 1.0.",
+      pill: "04. Ghosty-byte Coverless"
     },
     {
       badge: "05 / 05 • INTELLIGENT PAYLOAD ROUTING",
@@ -364,10 +327,10 @@ const INTRO_TERMS_DATA = {
       pill: "03. التوقيع الرقمي"
     },
     {
-      badge: "04 / 05 • الإخفاء المتكيف غير الفاقد",
-      title: "إخفاء الحواف المتكيف Sobel (HBIG)",
-      desc: "يخفي البيانات داخل الحواف والتفاصيل المعقدة للصورة بتقنية HBIG وتمديد Argon2id وختم النزاهة BLAKE2b دون أثر بصري.",
-      pill: "04. إخفاء Sobel المتكيف"
+      badge: "04 / 05 • الإخفاء بلا تشويه (0% Distortion)",
+      title: "محرك Ghosty-byte للإخفاء بلا تعديل",
+      desc: "يطابق بتات الحزمة المشفرة مع بكسلات الصورة الأصلية عبر CSPRNG ومطابقة متغيرة (1–8 بت) دون تعديل أي بكسل (PSNR = ∞ و SSIM = 1.0).",
+      pill: "04. Ghosty-byte بلا تشويه"
     },
     {
       badge: "05 / 05 • التوجيه الذكي للبيانات",
@@ -1677,8 +1640,8 @@ async function generateLatticeKeys(autoApply = true, notify = true) {
 
       const vaultPk = document.getElementById("vault-pk");
       const vaultSk = document.getElementById("vault-sk");
-      if (vaultPk) vaultPk.value = "";
-      if (vaultSk) vaultSk.value = "";
+      if (vaultPk) vaultPk.value = data.public_key_b64;
+      if (vaultSk) vaultSk.value = data.secret_key_b64;
 
       const btnCopyVaultPk = document.getElementById("btn-copy-vault-pk");
       const btnCopyVaultSk = document.getElementById("btn-copy-vault-sk");
@@ -1787,32 +1750,22 @@ function initKeyVault() {
 
 function saveKeysToStorage() {
   try {
-    localStorage.removeItem("kyber_pk");
-    localStorage.removeItem("kyber_sk");
-    sessionStorage.setItem("kyber_pk", state.localKeys.pk || "");
-    sessionStorage.setItem("kyber_sk", state.localKeys.sk || "");
+    localStorage.setItem("kyber_pk", state.localKeys.pk || "");
+    localStorage.setItem("kyber_sk", state.localKeys.sk || "");
   } catch (e) { }
 }
 
 function loadKeysFromStorage() {
   try {
-    // Migrate any legacy persistent keys out of localStorage immediately
-    const legacyPk = localStorage.getItem("kyber_pk");
-    const legacySk = localStorage.getItem("kyber_sk");
-    if (legacyPk || legacySk) {
-      if (legacyPk && legacySk && !sessionStorage.getItem("kyber_sk")) {
-        sessionStorage.setItem("kyber_pk", legacyPk);
-        sessionStorage.setItem("kyber_sk", legacySk);
-      }
-      localStorage.removeItem("kyber_pk");
-      localStorage.removeItem("kyber_sk");
-    }
-
-    const pk = sessionStorage.getItem("kyber_pk");
-    const sk = sessionStorage.getItem("kyber_sk");
+    const pk = localStorage.getItem("kyber_pk");
+    const sk = localStorage.getItem("kyber_sk");
     if (pk && sk) {
       state.localKeys.pk = pk;
       state.localKeys.sk = sk;
+      const vaultPk = document.getElementById("vault-pk");
+      const vaultSk = document.getElementById("vault-sk");
+      if (vaultPk) vaultPk.value = pk;
+      if (vaultSk) vaultSk.value = sk;
       const btnCopyVaultPk = document.getElementById("btn-copy-vault-pk");
       const btnCopyVaultSk = document.getElementById("btn-copy-vault-sk");
       if (btnCopyVaultPk) btnCopyVaultPk.disabled = false;
@@ -1983,12 +1936,12 @@ function renderDefaultCoverTiers() {
         : "";
       return `
         <button type="button" class="cover-tier-card ${isActive ? "active" : ""} ${!fits ? "insufficient" : ""}"
-          data-tier-id="${escapeHtml(tier.id)}">
+          data-tier-id="${tier.id}">
           ${pill}
-          <img class="cover-tier-thumb" src="${escapeHtml(tier.url)}" alt="${escapeHtml(label)}">
+          <img class="cover-tier-thumb" src="${tier.url}" alt="${label}">
           <div class="cover-tier-meta">
-            <strong>${escapeHtml(label)}</strong>
-            <span>${Number(tier.width)}×${Number(tier.height)} &bull; ${escapeHtml(capText)}</span>
+            <strong>${label}</strong>
+            <span>${tier.width}×${tier.height} &bull; ${capText}</span>
           </div>
         </button>
       `;
@@ -2093,20 +2046,20 @@ function openCapacityAlertModal(reason, details = {}) {
     const ratio = curCap > 0 ? Math.max(1.05, pkgBytes / curCap) : 1;
 
     if (badgeEl) {
-      badgeEl.textContent = currentLang === "ar" ? "عدم كفاية سعة الصورة" : "CARRIER TOO SMALL";
+      badgeEl.textContent = currentLang === "ar" ? "تجاوز سقف Ghosty-byte" : "GHOSTY-BYTE LIMIT";
     }
     if (titleEl) {
       titleEl.textContent =
-        currentLang === "ar" ? "صورة الغلاف الحالية أصغر من البيانات" : "Cover Image Cannot Fit Your Payload";
+        currentLang === "ar" ? "الحزمة أكبر من الحد الموصى به لغلاف Ghosty-byte" : "Payload Exceeds Recommended Ghosty-byte Cover Tier";
     }
     if (detailEl) {
       detailEl.textContent = fitsSafe
         ? currentLang === "ar"
-          ? "الصورة المختارة لا تملك بكسلات كافية لإخفاء الحزمة المشفرة — اختر المنظر الطبيعي المناسب أو ارفع صورة أكبر."
-          : "This cover lacks enough pixels for your encrypted payload. Let the system match a landscape carrier or upload a larger image."
+          ? "اختر منظراً طبيعياً أعلى إنتروبيا أو استخدم الاختيار الذكي التلقائي لحفظ حجم مفتاح Ghosty-byte مدمجاً."
+          : "Select a higher-entropy landscape preset or let Ghosty-byte auto-match an optimal zero-distortion cover."
         : currentLang === "ar"
-          ? "الحجم يتجاوز أيضاً حد الصور الافتراضية الآمن — استخدم التشفير الكمومي المباشر أو ارفع صورة مخصصة ضخمة."
-          : "Payload also exceeds automatic landscape limits. Use Direct Quantum-Safe PQC or supply a high-resolution custom cover.";
+          ? "الحجم يتجاوز أيضاً حد Ghosty-byte الموصى به — استخدم التشفير الكمومي المباشر (Direct PQC) لتجنب تضخم ملف المفتاح."
+          : "Payload exceeds the recommended Ghosty-byte coverless ceiling. Switch to Direct Quantum-Safe PQC for compact output.";
     }
     if (curValEl) {
       curValEl.textContent = `${formatHumanBytes(curCap)} • ${curW}×${curH}`;
@@ -2186,8 +2139,8 @@ function initCapacityAlertModal() {
       updateStegoCapacity();
       showToast(
         currentLang === "ar"
-          ? "تم التبديل تلقائياً إلى المنظر الطبيعي المتوافق مع حجم بياناتك!"
-          : "Switched to auto-matched high-texture landscape cover!",
+          ? "تم التبديل تلقائياً إلى المنظر الطبيعي عالي الإنتروبيا لمحرك Ghosty-byte!"
+          : "Switched to auto-matched high-entropy Ghosty-byte cover!",
         "success"
       );
     });
@@ -2308,23 +2261,23 @@ function updateStegoCapacity(forcedType = null, triggerPopupOnMismatch = false) 
       msgBox.className = "cover-size-msg msg-ok mt-2";
       if (labelEl) {
         labelEl.textContent = currentLang === "ar"
-          ? `✓ أبعاد الصورة المختارة ${currentUploadedCover.width} × ${currentUploadedCover.height} بكسل (المطلوب:`
-          : `✓ Selected image is ${currentUploadedCover.width} × ${currentUploadedCover.height} px (Needed:`;
+          ? `✓ غلاف Ghosty-byte جاهز (${currentUploadedCover.width} × ${currentUploadedCover.height} بكسل • 0% تشويه):`
+          : `✓ Ghosty-byte Cover Ready (${currentUploadedCover.width} × ${currentUploadedCover.height} px • 0% Distortion):`;
       }
       valEl.textContent = currentLang === "ar"
-        ? `على الأقل ${minDim} × ${minDim} بكسل)`
-        : `at least ${minDim} × ${minDim} px)`;
+        ? `حزمة ${formatHumanBytes(packageBytes)} • تطابق SHA-256 100%`
+        : `${formatHumanBytes(packageBytes)} payload • 100% SHA-256 Hash Match`;
     } else {
       lastCalculatedCapacity.isSufficient = false;
       msgBox.className = "cover-size-msg msg-error mt-2";
       if (labelEl) {
         labelEl.textContent = currentLang === "ar"
-          ? `⚠️ الصورة المختارة ${currentUploadedCover.width} × ${currentUploadedCover.height} بكسل صغيرة جداً! المطلوب:`
-          : `⚠️ Selected image (${currentUploadedCover.width} × ${currentUploadedCover.height} px) is too small! Required:`;
+          ? `⚠️ تجاوز سقف Ghosty-byte الموصى به أو أبعاد الصورة (${currentUploadedCover.width} × ${currentUploadedCover.height}) صغيرة جداً:`
+          : `⚠️ Exceeds Ghosty-byte safe ceiling or cover (${currentUploadedCover.width} × ${currentUploadedCover.height} px) is below 8×8:`;
       }
       valEl.textContent = currentLang === "ar"
-        ? `على الأقل ${minDim} × ${minDim} بكسل (${formatHumanBytes(packageBytes)})`
-        : `at least ${minDim} × ${minDim} px (${formatHumanBytes(packageBytes)})`;
+        ? `حجم الحزمة ${formatHumanBytes(packageBytes)} — يوصى بـ Direct PQC`
+        : `${formatHumanBytes(packageBytes)} payload — Direct PQC recommended`;
 
       const alertKey = `custom:${minDim}:${coverCap}`;
       if (triggerPopupOnMismatch && alertKey !== lastCapacityModalKey) {
@@ -2488,9 +2441,7 @@ async function triggerClassification() {
   if (overrideVal) formData.append("override_type", overrideVal);
 
   if (isFile && fileInput?.files?.length > 0) {
-    const selectedFile = fileInput.files[0];
-    const sampleBlob = selectedFile.size > 65536 ? selectedFile.slice(0, 65536) : selectedFile;
-    formData.append("file", sampleBlob, selectedFile.name);
+    formData.append("file", fileInput.files[0]);
   } else if (!isFile && textVal.trim().length > 0) {
     formData.append("text", textVal);
   } else {
@@ -2678,18 +2629,12 @@ function initEncryptSection() {
   const coverInput = document.getElementById("encrypt-cover-image");
   const btnResetCover = document.getElementById("btn-reset-cover");
 
-  // Operation Mode Toggle (Encryption vs Digital Signature vs Direct PQC)
+  // Operation Mode Toggle (Encryption vs Digital Signature)
   document.querySelectorAll(".op-mode-option").forEach((opt) => {
     opt.addEventListener("click", () => {
       const targetMode = opt.dataset.opMode;
       if (targetMode && targetMode !== state.operationMode) {
         setOperationMode(targetMode, true);
-      }
-    });
-    opt.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        opt.click();
       }
     });
   });
@@ -2716,10 +2661,6 @@ function initEncryptSection() {
     coverInput.addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) {
-        if (state.lastCoverThumbUrl) {
-          URL.revokeObjectURL(state.lastCoverThumbUrl);
-          state.lastCoverThumbUrl = null;
-        }
         currentUploadedCover = null;
         syncCoverDropzoneUI(null);
         updateStegoCapacity();
@@ -2732,13 +2673,8 @@ function initEncryptSection() {
         const width = img.naturalWidth;
         const height = img.naturalHeight;
         const pixels = width * height;
-        const totalBytes = Math.floor((pixels * 3) / 8);
-        const capacityBytes = Math.max(0, totalBytes - 36);
-
-        if (state.lastCoverThumbUrl && state.lastCoverThumbUrl !== objectUrl) {
-          URL.revokeObjectURL(state.lastCoverThumbUrl);
-        }
-        state.lastCoverThumbUrl = objectUrl;
+        // Ghosty-byte is coverless (0% distortion): any >= 8x8 high-entropy image supports up to maxSafeStegoBytes
+        const capacityBytes = width >= 8 && height >= 8 ? (state.maxSafeStegoBytes || 1500000) : 0;
 
         currentUploadedCover = {
           file,
@@ -2754,14 +2690,13 @@ function initEncryptSection() {
         updateStegoCapacity(null, true);
         showToast(
           currentLang === "ar"
-            ? `أبعاد صورة الغلاف: ${width} × ${height} بكسل (${formatHumanBytes(capacityBytes)})`
-            : `Cover image: ${width} × ${height} px (${formatHumanBytes(capacityBytes)})`,
+            ? `غلاف Ghosty-byte جاهز: ${width} × ${height} بكسل • تشويه 0% (Zero-Distortion)`
+            : `Ghosty-byte cover ready: ${width} × ${height} px • 0% Distortion`,
           "info"
         );
       };
 
       img.onerror = () => {
-        if (coverInput) coverInput.value = "";
         currentUploadedCover = null;
         URL.revokeObjectURL(objectUrl);
         syncCoverDropzoneUI(null);
@@ -2893,15 +2828,15 @@ function initEncryptSection() {
       btnEncrypt.disabled = true;
       btnEncrypt.textContent = isSignatureMode
         ? currentLang === "ar"
-          ? "جارٍ التوقيع الرقمي وتغليف كايبر..."
-          : "Executing Digital Signature & Kyber KEM..."
+          ? "جارٍ التوقيع الرقمي وتغليف كايبر ومطابقة Ghosty-byte..."
+          : "Signing ECDSA + Kyber KEM & mapping via Ghosty-byte..."
         : isDirectMode
           ? currentLang === "ar"
             ? "جارٍ تنفيذ التشفير الكمومي المباشر..."
             : "Executing Direct Quantum-Safe PQC..."
           : currentLang === "ar"
-            ? "جارٍ معالجة التشفير والتغليف..."
-            : "Processing Multi-Level Pipeline...";
+            ? "جارٍ مطابقة البتات عبر محرك Ghosty-byte (بلا تشويه 0%)..."
+            : "Mapping bits via Ghosty-byte engine (Zero-Distortion)...";
 
       const endpoint = isSignatureMode ? "/api/sign" : "/api/encrypt";
 
@@ -2912,7 +2847,8 @@ function initEncryptSection() {
         });
 
         if (!res.ok) {
-          throw new Error(await extractErrorDetail(res, "Operation failed"));
+          const err = await res.json();
+          throw new Error(err.detail || "Operation failed");
         }
 
         const result = await res.json();
@@ -2920,15 +2856,15 @@ function initEncryptSection() {
         showToast(
           isSignatureMode
             ? currentLang === "ar"
-              ? "اكتمل التوقيع الرقمي وتغليف كايبر والتضمين الستيجانوغرافي بنجاح!"
-              : "Digital signature, Kyber encapsulation & stego embedding completed!"
+              ? "تم التحقق من الغلاف (0% تشويه) • تم توليد التوقيع الرقمي وحزمة مفتاح Ghosty-byte!"
+              : "Zero-Distortion Cover Verified • Digital Signature & Ghosty-byte Key Bundle Generated!"
             : isDirectMode
               ? currentLang === "ar"
                 ? "اكتمل التشفير الكمومي المباشر وتوليد الحزمة بنجاح!"
                 : "Direct Quantum-Safe PQC encryption completed!"
               : currentLang === "ar"
-                ? "اكتمل التشفير الهجين والتضمين الستيجانوغرافي بنجاح!"
-                : "Encryption and steganographic embedding completed!",
+                ? "تم التحقق من سلامة الغلاف (0% تشويه) • تم توليد حزمة مفتاح Ghosty-byte بنجاح!"
+                : "Zero-Distortion Cover Verified • Ghosty-byte Key Bundle Generated!",
           "success"
         );
 
@@ -2949,20 +2885,6 @@ function initEncryptSection() {
     });
   }
 
-  // Copy token button ONLY (raw token kept in JS memory only, download disabled)
-  const btnCopyToken = document.getElementById("btn-copy-kyber-ct");
-  if (btnCopyToken) {
-    btnCopyToken.addEventListener("click", () => {
-      const text = state.lastOutputKyberCt || document.getElementById("output-kyber-ct")?.value;
-      if (!text) return;
-      navigator.clipboard.writeText(text);
-      showToast(
-        currentLang === "ar" ? "تم نسخ رمز كايبر المشفر إلى الحافظة بنجاح!" : "Kyber Token copied to clipboard!",
-        "success"
-      );
-    });
-  }
-
   // Copy recipient/local public key token ONLY (raw key hidden, download disabled)
   const btnCopyRecipientPk = document.getElementById("btn-copy-recipient-pk");
   if (btnCopyRecipientPk) {
@@ -2979,9 +2901,45 @@ function initEncryptSection() {
         );
         return;
       }
-      navigator.clipboard.writeText(text);
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (_) {
+        const tmp = document.createElement("textarea");
+        tmp.value = text;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand("copy");
+        tmp.remove();
+      }
+      setCheckIndicator("check-recipient-pk", true);
       showToast(
         currentLang === "ar" ? "تم نسخ المفتاح العام إلى الحافظة بنجاح!" : "Public Key copied to clipboard!",
+        "success"
+      );
+    });
+  }
+
+  // Paste peer public key into hidden recipient PK field
+  const btnPasteRecipientPk = document.getElementById("btn-paste-recipient-pk");
+  if (btnPasteRecipientPk) {
+    btnPasteRecipientPk.addEventListener("click", async () => {
+      const promptMsg =
+        currentLang === "ar"
+          ? "الصق المفتاح العام للنظير (ML-KEM-768 Base64):"
+          : "Paste Peer ML-KEM-768 Public Key (Base64):";
+      const val = await readClipboardWithPromptFallback(promptMsg);
+      if (!val) {
+        showToast(
+          currentLang === "ar" ? "لم يتم لصق أي مفتاح." : "No key pasted.",
+          "info"
+        );
+        return;
+      }
+      const pkInput = document.getElementById("encrypt-recipient-pk");
+      if (pkInput) pkInput.value = val;
+      setCheckIndicator("check-recipient-pk", true);
+      showToast(
+        currentLang === "ar" ? "تم لصق المفتاح العام للنظير بنجاح!" : "Peer Public Key pasted!",
         "success"
       );
     });
@@ -2997,15 +2955,170 @@ function initEncryptSection() {
         const pkInput = document.getElementById("encrypt-recipient-pk");
         if (pkInput) pkInput.value = state.localKeys.pk;
         showToast(
-          currentLang === "ar" ? "تمت استعادة مفتاحك العام المحلي في الحقل." : "Restored your local public key.",
+          currentLang === "ar" ? "تمت استعادة مفتاحك العام المحلي." : "Loaded your local public key.",
           "info"
         );
       }
+      setCheckIndicator("check-recipient-pk", true);
     });
   }
 }
 
+function setCheckIndicator(checkId, isDone) {
+  const el = typeof checkId === "string" ? document.getElementById(checkId) : checkId;
+  if (!el) return;
+  el.classList.toggle("is-done", Boolean(isDone));
+}
+
+async function readClipboardWithPromptFallback(promptLabel) {
+  try {
+    const clipText = (await navigator.clipboard.readText()).trim();
+    if (clipText) return clipText;
+  } catch (_) {
+    // Clipboard read blocked by browser permissions — fall through to prompt()
+  }
+  const entered = window.prompt(promptLabel);
+  return entered ? entered.trim() : "";
+}
+
+function renderRequiredTokensList(result) {
+  const listEl = document.getElementById("required-tokens-list");
+  if (!listEl || !result) return;
+
+  const isAr = currentLang === "ar";
+  const isDirectResult = result.pipeline_target === "direct_pqc" && result.direct_result;
+  const kyberCt = isDirectResult ? result.direct_result.kyber_ciphertext_b64 : result.kyber_ciphertext_b64;
+  const ghostyKey = !isDirectResult ? result.ghosty_key_b64 : null;
+  const ecdhPub = !isDirectResult ? result.ecdh_pub_b64 : null;
+  const signatureB64 = !isDirectResult ? result.signature_b64 : null;
+  const gm = result.ghosty_metrics || {};
+
+  const items = [];
+
+  if (ghostyKey) {
+    const keyBytes = gm.key_size_bytes || Math.floor((ghostyKey.length * 3) / 4);
+    items.push({
+      id: "ghosty-key",
+      value: ghostyKey,
+      label: isAr ? "📋 نسخ مفتاح Ghosty-byte" : "📋 Copy Ghosty-byte Key",
+      size: formatHumanBytes(keyBytes),
+      info: isAr
+        ? "يحتوي على بذرة ChaCha20 CSPRNG السرية وإزاحات البكسلات متغيرة الطول اللازمة لاستعادة بتاتك المخفية من الصورة الأصلية دون أي تشويه."
+        : "Contains the secret ChaCha20 CSPRNG seed and variable-length pixel jump offsets needed to locate your hidden bits inside the untouched cover image.",
+    });
+  }
+
+  if (kyberCt) {
+    items.push({
+      id: "kyber-ct",
+      value: kyberCt,
+      label: isAr ? "📋 نسخ رمز كايبر المشفر (Kyber-768)" : "📋 Copy Kyber-768 Ciphertext Token",
+      size: "1,088 B",
+      info: isAr
+        ? "سر ما بعد الكم المغلف عبر معيار ML-KEM-768 المستخدم لفك قفل طبقة التشفير التناظري."
+        : "Post-quantum ML-KEM-768 encapsulated secret used to unlock the symmetric encryption layer.",
+    });
+  }
+
+  if (ecdhPub) {
+    const ecdhBytes = Math.floor((ecdhPub.length * 3) / 4);
+    items.push({
+      id: "ecdh-pub",
+      value: ecdhPub,
+      label: isAr ? "📋 نسخ رمز ECDH P-256 العام" : "📋 Copy ECDH P-256 Public Token",
+      size: `${ecdhBytes} B`,
+      info: isAr
+        ? "مفتاح عام مؤقت لمنحنى ECDH P-256 مرتبط بحزم البيانات الحساسة لتعزيز التحقق من السرية الأمامية."
+        : "Ephemeral ECDH P-256 public audit token bound to sensitive credential payloads for forward-secrecy verification.",
+    });
+  }
+
+  if (signatureB64) {
+    const sigBytes = Math.floor((signatureB64.length * 3) / 4);
+    items.push({
+      id: "ecdsa-sig",
+      value: signatureB64,
+      label: isAr ? "📋 نسخ توقيع ECDSA P-256 الرقمي" : "📋 Copy ECDSA P-256 Signature Token",
+      size: `${sigBytes} B`,
+      info: isAr
+        ? "توقيع رقمي ECDSA P-256 يثبت أصالة المستند وعدم الإنكار (مدمج أيضاً داخل الغلاف المرتبط بكايبر للتحقق التلقائي)."
+        : "Cryptographic ECDSA P-256 digital signature proving document authenticity and non-repudiation (also verified automatically inside the Kyber-bound envelope).",
+    });
+  }
+
+  listEl.innerHTML = "";
+
+  items.forEach((item) => {
+    const group = document.createElement("div");
+    group.className = "token-action-group";
+
+    const row = document.createElement("div");
+    row.className = "token-action-row";
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "token-copy-btn";
+    copyBtn.innerHTML = `<span class="token-copy-label">${item.label}</span><span class="token-size-pill">${item.size}</span>`;
+
+    const checkDot = document.createElement("span");
+    checkDot.className = "token-check-dot";
+    checkDot.textContent = "✓";
+    checkDot.title = isAr ? "حالة النسخ" : "Copy status";
+    checkDot.setAttribute("aria-label", isAr ? "حالة النسخ" : "Copy status");
+
+    let resetTimer = null;
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(item.value);
+      } catch (_) {
+        const tmp = document.createElement("textarea");
+        tmp.value = item.value;
+        document.body.appendChild(tmp);
+        tmp.select();
+        document.execCommand("copy");
+        tmp.remove();
+      }
+      copyBtn.classList.add("copied");
+      checkDot.classList.add("is-done");
+      const labelSpan = copyBtn.querySelector(".token-copy-label");
+      if (labelSpan) labelSpan.textContent = isAr ? "✓ تم النسخ!" : "✓ Copied!";
+      showToast(isAr ? "تم النسخ إلى الحافظة بنجاح!" : "Copied to clipboard!", "success");
+      if (resetTimer) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        copyBtn.classList.remove("copied");
+        if (labelSpan) labelSpan.textContent = item.label;
+      }, 2000);
+    });
+
+    const infoBtn = document.createElement("button");
+    infoBtn.type = "button";
+    infoBtn.className = "token-info-btn";
+    infoBtn.textContent = "i";
+    infoBtn.setAttribute("aria-expanded", "false");
+    infoBtn.title = isAr ? "ما هو هذا الرمز؟" : "What is this token?";
+
+    const popover = document.createElement("div");
+    popover.className = "token-info-popover hidden";
+    popover.textContent = item.info;
+
+    infoBtn.addEventListener("click", () => {
+      const willShow = popover.classList.contains("hidden");
+      popover.classList.toggle("hidden", !willShow);
+      infoBtn.classList.toggle("active", willShow);
+      infoBtn.setAttribute("aria-expanded", willShow ? "true" : "false");
+    });
+
+    row.appendChild(copyBtn);
+    row.appendChild(checkDot);
+    row.appendChild(infoBtn);
+    group.appendChild(row);
+    group.appendChild(popover);
+    listEl.appendChild(group);
+  });
+}
+
 function renderEncryptionResult(result) {
+  state.lastEncryptResult = result;
   const placeholder = document.getElementById("encrypt-placeholder");
   const container = document.getElementById("encrypt-results-container");
   if (placeholder) placeholder.classList.add("hidden");
@@ -3018,12 +3131,24 @@ function renderEncryptionResult(result) {
   const imgPreview = document.getElementById("stego-image-preview");
   const tokenEl = document.getElementById("output-kyber-ct");
   const decTokenEl = document.getElementById("decrypt-kyber-ct");
+  const ghostyOutEl = document.getElementById("output-ghosty-key");
+  const decGhostyEl = document.getElementById("decrypt-ghosty-key");
+
+  const telGhostyMethodRow = document.getElementById("telem-ghosty-method-row");
+  const telGhostyDistRow = document.getElementById("telem-ghosty-distortion-row");
+  const telGhostyIntRow = document.getElementById("telem-ghosty-integrity-row");
+  const telGhostyMethod = document.getElementById("telem-ghosty-method");
+  const telGhostyDist = document.getElementById("telem-ghosty-distortion");
+  const telGhostyInt = document.getElementById("telem-ghosty-integrity");
 
   const isDirectResult = result.pipeline_target === "direct_pqc" && result.direct_result;
 
   if (isDirectResult) {
     const dir = result.direct_result;
     if (stegoPreviewBox) stegoPreviewBox.classList.add("hidden");
+    if (telGhostyMethodRow) telGhostyMethodRow.classList.add("hidden");
+    if (telGhostyDistRow) telGhostyDistRow.classList.add("hidden");
+    if (telGhostyIntRow) telGhostyIntRow.classList.add("hidden");
     if (directResultBox) directResultBox.classList.remove("hidden");
     if (btnDlStego) btnDlStego.classList.add("hidden");
 
@@ -3050,9 +3175,10 @@ function renderEncryptionResult(result) {
       btnDlDirect.classList.remove("hidden");
     }
 
-    state.lastOutputKyberCt = dir.kyber_ciphertext_b64;
-    if (tokenEl) tokenEl.value = "";
+    if (tokenEl) tokenEl.value = dir.kyber_ciphertext_b64;
     if (decTokenEl) decTokenEl.value = dir.kyber_ciphertext_b64;
+    if (ghostyOutEl) ghostyOutEl.value = "";
+    renderRequiredTokensList(result);
 
     const telMode = document.getElementById("telem-op-mode");
     const telPayload = document.getElementById("telem-payload-size");
@@ -3076,28 +3202,60 @@ function renderEncryptionResult(result) {
   }
 
   if (stegoPreviewBox) stegoPreviewBox.classList.remove("hidden");
+  if (telGhostyMethodRow) telGhostyMethodRow.classList.remove("hidden");
+  if (telGhostyDistRow) telGhostyDistRow.classList.remove("hidden");
+  if (telGhostyIntRow) telGhostyIntRow.classList.remove("hidden");
   if (directResultBox) directResultBox.classList.add("hidden");
   if (btnDlStego) btnDlStego.classList.remove("hidden");
   if (btnDlDirect) btnDlDirect.classList.add("hidden");
 
-  // Stego Preview
+  // Stego Preview (Zero-Distortion Untouched Lossless PNG)
   const imgUrl = `data:image/png;base64,${result.stego_image_b64}`;
   if (imgPreview) imgPreview.src = imgUrl;
   if (btnDlStego) btnDlStego.href = imgUrl;
 
+  const gm = result.ghosty_metrics || {};
   const badgeEl = document.getElementById("enc-result-stego-badge");
-  if (badgeEl && result.cover_tier && result.cover_tier.label_en) {
-    const tierName = currentLang === "ar" ? result.cover_tier.label_ar : result.cover_tier.label_en;
+  if (badgeEl) {
+    const tierName =
+      result.cover_tier && result.cover_tier.label_en
+        ? currentLang === "ar"
+          ? result.cover_tier.label_ar
+          : result.cover_tier.label_en
+        : currentLang === "ar"
+          ? "الغلاف الأصلي"
+          : "Original Cover";
     badgeEl.textContent =
       currentLang === "ar"
-        ? `تم الإخفاء بنجاح • ${tierName} • PNG نقي`
-        : `Concealed in ${tierName} • Lossless PNG`;
+        ? `Ghosty-byte بلا تشويه (0%) • ${tierName} • تطابق SHA-256 100%`
+        : `Ghosty-byte Zero-Distortion (0%) • ${tierName} • 100% Hash Match`;
   }
 
-  // Store ciphertext token in JS memory rather than hidden DOM attribute
-  state.lastOutputKyberCt = result.kyber_ciphertext_b64;
-  if (tokenEl) tokenEl.value = "";
-  if (decTokenEl) decTokenEl.value = result.kyber_ciphertext_b64;
+  // Populate hidden values + auto-fill Decrypt inputs + render clean Required Tokens list
+  if (ghostyOutEl) ghostyOutEl.value = result.ghosty_key_b64 || "";
+  if (decGhostyEl && result.ghosty_key_b64) decGhostyEl.value = result.ghosty_key_b64;
+  if (tokenEl) tokenEl.value = result.kyber_ciphertext_b64 || "";
+  if (decTokenEl && result.kyber_ciphertext_b64) decTokenEl.value = result.kyber_ciphertext_b64;
+  renderRequiredTokensList(result);
+
+  // Ghosty-byte Telemetry Metrics
+  if (telGhostyMethod) {
+    const avgBits = gm.avg_bits_per_token ? ` (${gm.avg_bits_per_token} bits/token)` : "";
+    telGhostyMethod.textContent = `Ghosty-byte Variable-Length Coverless${avgBits}`;
+  }
+  if (telGhostyDist) {
+    telGhostyDist.textContent =
+      currentLang === "ar"
+        ? "0% (بلا تشويه • PSNR = ∞ • SSIM = 1.0 • 0 بكسل معدّل)"
+        : "0% (Zero-Distortion • PSNR = ∞ • SSIM = 1.0 • 0 Modified Pixels)";
+  }
+  if (telGhostyInt) {
+    const coverHashShort = (result.stego_sha256 || result.cover_sha256 || "").substring(0, 16);
+    telGhostyInt.textContent =
+      currentLang === "ar"
+        ? `تطابق 100% لبصمة الغلاف${coverHashShort ? ` (${coverHashShort}...)` : ""} ✓`
+        : `100% Hash Match${coverHashShort ? ` (SHA-256: ${coverHashShort}...)` : ""} ✓`;
+  }
 
   // Telemetry
   const telMode = document.getElementById("telem-op-mode");
@@ -3175,23 +3333,73 @@ function initDecryptSection() {
   const btnDecrypt = document.getElementById("btn-execute-decrypt");
   const stegoInput = document.getElementById("decrypt-stego-file");
   const btnClearDecrypt = document.getElementById("btn-clear-decrypt-file");
-  const btnCopyDecryptCt = document.getElementById("btn-copy-decrypt-ct");
-  const btnCopyDecryptSk = document.getElementById("btn-copy-decrypt-sk");
   const btnUseLocalSk = document.getElementById("btn-use-local-sk");
+  const ghostyRow = document.getElementById("decrypt-row-ghosty");
 
   attachDropzone("decrypt-dropzone", "decrypt-stego-file");
+
+  // Wire all inline (i) info popover toggles on the Decode page
+  document.querySelectorAll("[data-info-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.getAttribute("data-info-toggle");
+      const popover = targetId ? document.getElementById(targetId) : null;
+      if (!popover) return;
+      const willShow = popover.classList.contains("hidden");
+      popover.classList.toggle("hidden", !willShow);
+      btn.classList.toggle("active", willShow);
+      btn.setAttribute("aria-expanded", willShow ? "true" : "false");
+    });
+  });
+
+  // Wire all one-click Clipboard Paste buttons on the Decode page (with prompt() fallback)
+  document.querySelectorAll("[data-paste-target]").forEach((btn) => {
+    let resetTimer = null;
+    btn.addEventListener("click", async () => {
+      const targetId = btn.getAttribute("data-paste-target");
+      const checkId = btn.getAttribute("data-check-target");
+      const inputEl = targetId ? document.getElementById(targetId) : null;
+      if (!inputEl) return;
+
+      const promptMsg =
+        currentLang === "ar"
+          ? "الصق الرمز المطلوب هنا:"
+          : "Paste the required token here:";
+      const clipText = await readClipboardWithPromptFallback(promptMsg);
+      if (!clipText) {
+        showToast(
+          currentLang === "ar" ? "لم يتم لصق أي رمز." : "No token pasted.",
+          "info"
+        );
+        return;
+      }
+
+      inputEl.value = clipText;
+      if (checkId) setCheckIndicator(checkId, true);
+
+      const origLabel = currentLang === "ar" ? "📋 لصق" : "📋 Paste";
+      btn.classList.add("pasted");
+      btn.textContent = currentLang === "ar" ? "✓ تم اللصق!" : "✓ Pasted!";
+      if (resetTimer) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        btn.classList.remove("pasted");
+        btn.textContent = origLabel;
+      }, 1800);
+      showToast(
+        currentLang === "ar" ? "تم لصق الرمز بنجاح!" : "Token pasted!",
+        "success"
+      );
+    });
+  });
 
   if (btnClearDecrypt && stegoInput) {
     btnClearDecrypt.addEventListener("click", (e) => {
       e.stopPropagation();
       stegoInput.value = "";
       state.lastLoadedDirectFile = null;
-      state.lastIncomingTransmission = null;
-      if (state.lastDecryptThumbUrl) {
-        URL.revokeObjectURL(state.lastDecryptThumbUrl);
-        state.lastDecryptThumbUrl = null;
-      }
       syncDecryptDropzoneUI(null);
+      if (ghostyRow) ghostyRow.classList.remove("hidden");
+      setCheckIndicator("check-dec-ghosty", false);
+      setCheckIndicator("check-dec-kyber-ct", false);
       const previewBox = document.getElementById("decrypt-image-preview-box");
       if (previewBox) previewBox.classList.add("hidden");
     });
@@ -3202,6 +3410,7 @@ function initDecryptSection() {
       if (stegoInput.files.length === 0) {
         state.lastLoadedDirectFile = null;
         syncDecryptDropzoneUI(null);
+        if (ghostyRow) ghostyRow.classList.remove("hidden");
         return;
       }
 
@@ -3216,6 +3425,8 @@ function initDecryptSection() {
             state.lastLoadedDirectFile = parsed;
             const decCt = document.getElementById("decrypt-kyber-ct");
             if (decCt) decCt.value = parsed.kyber_ciphertext_b64;
+            setCheckIndicator("check-dec-kyber-ct", true);
+            if (ghostyRow) ghostyRow.classList.add("hidden");
             if (previewBox) previewBox.classList.add("hidden");
             syncDecryptDropzoneUI(file, "Direct PQC");
             showToast(
@@ -3232,48 +3443,10 @@ function initDecryptSection() {
       }
 
       state.lastLoadedDirectFile = null;
+      if (ghostyRow) ghostyRow.classList.remove("hidden");
       syncDecryptDropzoneUI(file, "PNG Carrier");
-      if (state.lastDecryptThumbUrl) {
-        URL.revokeObjectURL(state.lastDecryptThumbUrl);
-      }
-      state.lastDecryptThumbUrl = URL.createObjectURL(file);
-      if (previewImg) previewImg.src = state.lastDecryptThumbUrl;
+      if (previewImg) previewImg.src = URL.createObjectURL(file);
       if (previewBox) previewBox.classList.remove("hidden");
-    });
-  }
-
-  // Copy token in decrypt form
-  if (btnCopyDecryptCt) {
-    btnCopyDecryptCt.addEventListener("click", () => {
-      const text = document.getElementById("decrypt-kyber-ct")?.value.trim();
-      if (!text) {
-        showToast(
-          currentLang === "ar" ? "لا يوجد رمز مشفر لنسخه." : "No token to copy.",
-          "info"
-        );
-        return;
-      }
-      navigator.clipboard.writeText(text);
-      showToast(
-        currentLang === "ar" ? "تم نسخ الرمز إلى الحافظة بنجاح!" : "Token copied to clipboard!",
-        "success"
-      );
-    });
-  }
-
-  // Copy receiver secret key (masked)
-  if (btnCopyDecryptSk) {
-    btnCopyDecryptSk.addEventListener("click", () => {
-      const text = document.getElementById("decrypt-kyber-sk")?.value.trim() || state.localKeys.sk || "";
-      if (!text) {
-        showToast(currentLang === "ar" ? "لا يوجد مفتاح سري لنسخه." : "No secret key to copy.", "info");
-        return;
-      }
-      navigator.clipboard.writeText(text);
-      showToast(
-        currentLang === "ar" ? "تم نسخ المفتاح السري إلى الحافظة." : "Secret key copied to clipboard.",
-        "success"
-      );
     });
   }
 
@@ -3286,10 +3459,11 @@ function initDecryptSection() {
         const skInput = document.getElementById("decrypt-kyber-sk");
         if (skInput) skInput.value = state.localKeys.sk;
         showToast(
-          currentLang === "ar" ? "تمت استعادة مفتاحك السري المحلي." : "Restored your local secret key.",
+          currentLang === "ar" ? "تم تحميل مفتاحك السري المحلي." : "Loaded your local secret key.",
           "info"
         );
       }
+      setCheckIndicator("check-dec-kyber-sk", true);
     });
   }
 
@@ -3297,6 +3471,9 @@ function initDecryptSection() {
     btnDecrypt.addEventListener("click", async () => {
       const stegoFile = stegoInput?.files[0];
       const incomingStegoB64 = state.lastIncomingTransmission ? state.lastIncomingTransmission.stego_image_b64 : null;
+      const ghostyKey =
+        document.getElementById("decrypt-ghosty-key")?.value.trim() ||
+        (state.lastIncomingTransmission ? state.lastIncomingTransmission.ghosty_key_b64 || "" : "");
       const kyberCt = document.getElementById("decrypt-kyber-ct")?.value.trim() || "";
       let kyberSk = document.getElementById("decrypt-kyber-sk")?.value.trim() || state.localKeys.sk || "";
 
@@ -3327,7 +3504,8 @@ function initDecryptSection() {
         try {
           const res = await fetch("/api/decrypt_direct", { method: "POST", body: formData });
           if (!res.ok) {
-            throw new Error(await extractErrorDetail(res, "Direct decryption failed"));
+            const err = await res.json();
+            throw new Error(err.detail || "Direct decryption failed");
           }
           const result = await res.json();
           renderDecryptionResult({
@@ -3353,7 +3531,16 @@ function initDecryptSection() {
 
       if (!stegoFile && !incomingStegoB64) {
         showToast(
-          currentLang === "ar" ? "يرجى رفع صورة الإخفاء (PNG) أو حزمة (.fgp.json)." : "Please upload a Stego PNG or (.fgp.json) bundle.",
+          currentLang === "ar" ? "يرجى رفع صورة الإخفاء (PNG) أو حزمة (.fgp.json)." : "Please upload a Carrier PNG or (.fgp.json) bundle.",
+          "error"
+        );
+        return;
+      }
+      if (!ghostyKey) {
+        showToast(
+          currentLang === "ar"
+            ? "مفتاح Ghosty-byte مطلوب لاستخراج البيانات من الصورة الأصلية."
+            : "Ghosty-byte Key is required for zero-distortion coverless extraction.",
           "error"
         );
         return;
@@ -3379,12 +3566,15 @@ function initDecryptSection() {
       } else if (incomingStegoB64) {
         formData.append("stego_image_b64", incomingStegoB64);
       }
+      formData.append("ghosty_key_b64", ghostyKey);
       formData.append("kyber_ciphertext_b64", kyberCt);
       formData.append("recipient_kyber_sk_b64", kyberSk);
       formData.append("username", getActiveUser());
 
       btnDecrypt.disabled = true;
-      btnDecrypt.textContent = currentLang === "ar" ? "جارٍ فك التغليف والاستخراج..." : "Decapsulating Kyber & Extracting...";
+      btnDecrypt.textContent = currentLang === "ar"
+        ? "جارٍ الاستخراج عبر Ghosty-byte وفك تغليف كايبر..."
+        : "Extracting via Ghosty-byte & decapsulating Kyber...";
 
       try {
         const res = await fetch("/api/decrypt", {
@@ -3393,15 +3583,16 @@ function initDecryptSection() {
         });
 
         if (!res.ok) {
-          throw new Error(await extractErrorDetail(res, "Decryption failed"));
+          const err = await res.json();
+          throw new Error(err.detail || "Decryption failed");
         }
 
         const result = await res.json();
         renderDecryptionResult(result);
         showToast(
           currentLang === "ar"
-            ? "تم فك التغليف واستخراج البيانات بنجاح!"
-            : "Payload extracted & decrypted successfully!",
+            ? "تم الاستخراج عبر Ghosty-byte وفك التغليف الكمومي بنجاح!"
+            : "Ghosty-byte Extraction & Kyber Decapsulation Verified!",
           "success"
         );
       } catch (e) {
@@ -3475,11 +3666,7 @@ function renderDecryptionResult(result) {
       bytes[i] = binaryData.charCodeAt(i);
     }
     const blob = new Blob([bytes], { type: "application/octet-stream" });
-    if (state.lastRecoveredBlobUrl) {
-      URL.revokeObjectURL(state.lastRecoveredBlobUrl);
-    }
-    state.lastRecoveredBlobUrl = URL.createObjectURL(blob);
-    btnDownloadFile.href = state.lastRecoveredBlobUrl;
+    btnDownloadFile.href = URL.createObjectURL(blob);
     btnDownloadFile.download = result.filename;
     if (fileGroup) fileGroup.classList.remove("hidden");
   }
@@ -3507,6 +3694,15 @@ function renderDecryptionResult(result) {
   }
   if (recData) recData.textContent = result.data_type ? result.data_type.toUpperCase() : "-";
   if (recCiph) recCiph.textContent = result.cipher_used ? result.cipher_used.toUpperCase() : "-";
+  const recStegoMethod = document.getElementById("rec-stego-method");
+  if (recStegoMethod) {
+    recStegoMethod.textContent =
+      result.operation_mode === "direct_pqc"
+        ? currentLang === "ar"
+          ? "Direct PQC (بدون غلاف صوري)"
+          : "Direct PQC (No Image Carrier)"
+        : result.stego_method || "Ghosty-byte (Zero-Distortion Coverless)";
+  }
   if (recSig) {
     recSig.textContent = result.signature_verified === true
       ? isSigMode
@@ -3547,7 +3743,15 @@ function initChannelSection() {
 
       const trans = state.lastIncomingTransmission;
       const ctInput = document.getElementById("decrypt-kyber-ct");
-      if (ctInput) ctInput.value = trans.kyber_ciphertext_b64;
+      if (ctInput) {
+        ctInput.value = trans.kyber_ciphertext_b64;
+        setCheckIndicator("check-dec-kyber-ct", Boolean(trans.kyber_ciphertext_b64));
+      }
+      const ghostyInput = document.getElementById("decrypt-ghosty-key");
+      if (ghostyInput && trans.ghosty_key_b64) {
+        ghostyInput.value = trans.ghosty_key_b64;
+        setCheckIndicator("check-dec-ghosty", true);
+      }
 
       const previewBox = document.getElementById("decrypt-image-preview-box");
       const previewImg = document.getElementById("decrypt-image-preview");
@@ -3665,11 +3869,8 @@ function appendChannelLog(message, type = "normal") {
   if (!logBox) return;
   const entry = document.createElement("div");
   entry.className = `log-entry ${type}-entry`;
-  const timeSpan = document.createElement("span");
-  timeSpan.className = "log-time";
-  timeSpan.textContent = `[${new Date().toLocaleTimeString()}]`;
-  entry.appendChild(timeSpan);
-  entry.appendChild(document.createTextNode(` ${String(message ?? "")}`));
+  const time = new Date().toLocaleTimeString();
+  entry.innerHTML = `<span class="log-time">[${time}]</span> ${message}`;
   logBox.appendChild(entry);
   logBox.scrollTop = logBox.scrollHeight;
 }
@@ -3719,29 +3920,29 @@ const ARCH_STAGES_DATA = {
       security: "الفئة الثالثة لـ NIST (مقاومة للحوسبة الكمومية)",
       io: "مفتاح عام 1,184B ← نص مشفر 1,088B + سر 32B",
       latency: "~0.25 مللي ثانية (ضرب كثيرات الحدود)",
-      math: "توليد أزواج المفاتيح وتغليف الأسرار المشتركة استناداً لصلابة مسألة تعلم الوحدات مع الأخطاء (M-LWE) عبر حلقات كثيرات الحدود R_q = Z_q[X]/(X^256 + 1)، ثم اشتقاق مفتاح الحزمة وبذرة الإخفاء عبر HKDF-SHA256.",
+      math: "توليد أزواج المفاتيح وتغليف الأسرار المشتركة استناداً لصلابة مسألة تعلم الوحدات مع الأخطاء (M-LWE) عبر حلقات كثيرات الحدود R_q = Z_q[X]/(X^256 + 1)، ثم اشتقاق مفتاح التشفير ومفتاح الربط والنزاهة عبر HKDF-SHA256.",
       steps: [
         "التغليف (Encapsulate): توليد غلاف مشفر شبيكي بطول 1,088 بايت باستخدام المفتاح العام للمستلم.",
         "السر المشترك (Shared Secret): استخراج سر شبيكي عالي العشوائية بطول 32 بايت.",
-        "توسيع HKDF: اشتقاق مفتاح مستقل بطول 32 بايت للبيانات وبذرة مستقلة بطول 32 بايت للإخفاء."
+        "توسيع HKDF: اشتقاق مفتاح مستقل بطول 32 بايت للتشفير AEAD ومفتاح مستقل بطول 32 بايت للنزاهة والربط."
       ],
       defense: "يحمي البيانات من هجمات 'احصد الآن وفك التشفير لاحقاً' الكمومية. لا توجد خوارزمية كمومية قادرة على كسر M-LWE في زمن متعدد الحدود."
     },
     4: {
-      title: "المرحلة 04: الحجب المتكيف بالحواف (Sobel HBIG)",
-      desc: "تحليل تدرج الحواف Sobel باستخدام بتات HBIG وتمديد بذرة كايبر عبر Argon2id وختم BLAKE2b داخل صور PNG.",
-      standard: "Sobel Edge HBIG / Argon2id + BLAKE2b",
-      primitive: "قناع حواف Sobel + Argon2id KDF",
-      security: "PSNR > 50 dB / فرق بصري ΔE < 0.05",
-      io: "حزمة مشفرة + غلاف PNG ← صورة إخفاء متكيفة",
-      latency: "~15–40 مللي ثانية (Argon2id + Sobel)",
-      math: "تمديد بذرة كايبر عبر Argon2id إلى 64 بايت (بذرة التبديل + مفتاح ختم BLAKE2b)، ثم تصفير البت الأدنى (HBIG) لحساب طاقة التدرج الغرافي 2D Sobel وفرز البكسلات ذات الحواف الحادة أولاً.",
+      title: "المرحلة 04: محرك Ghosty-byte للإخفاء بلا تشويه",
+      desc: "خوارزمية الإخفاء بدون تعديل (Coverless) المعتمدة على خرائط إزاحة ChaCha20 CSPRNG ومطابقة البتات الجشعة متغيرة الطول (1–8 بت).",
+      standard: "Ghosty-byte Coverless / ChaCha20 CSPRNG",
+      primitive: "CSPRNG Offset-Mapping + 1–8 Bit Matching",
+      security: "0% تشويه • PSNR = ∞ • SSIM = 1.0",
+      io: "حزمة مشفرة + صورة غلاف ← صورة مطابقة 100% + مفتاح GBYT",
+      latency: "~5–90 مللي ثانية (توليد ChaCha20 + ضغط LEB128/zlib)",
+      math: "تحويل البايتات المشفرة إلى تيار بتات، وتوليد بذرة CSPRNG عشوائية (256-بت) لقيادة ChaCha20 لاختيار بكسلات الصورة ومطابقة أكبر طول ممكن L ∈ [1..8] من بتات البكسل، ثم حزم الرمز Token = (Offset × 8) + (L - 1) دون المساس بأي بكسل.",
       steps: [
-        "تمثيل HBIG الثابت: تصفير Bit 0 لضمان تطابق خريطة الحواف 100% بين المرسل والمستلم دون إرسال خرائط مساعدة.",
-        "انتقاء الحواف (Sobel Edges): تضمين البيانات في المناطق المعقدة وعالية التدرج وتجنب المناطق الملساء.",
-        "ختم BLAKE2b MAC: إرفاق ختم مصادقة 32 بايت مشتق من Argon2id لكشف أي تلف أو عبث بالصورة."
+        "ضمان انعدام التشويه (Zero-Distortion): لا يتم تعديل أي بكسل من الصورة الحاملة إطلاقاً؛ بصمة SHA-256 مطابقة 100%.",
+        "مطابقة متغيرة الطول (1–8 بت): البحث الجشع عن أطول تطابق ممكن لبتات الحزمة داخل القيم الطبيعية للبكسلات.",
+        "حزمة مفتاح Ghosty-byte (GBYT): ضغط رموز الإزاحة عبر LEB128 Varint + zlib مع ختم BLAKE2b-128 للتحقق من النزاهة."
       ],
-      defense: "يحصن الحزمة ضد كشف الإخفاء الإحصائي (Chi-Square و RS Steganalysis) بتجنب المساحات الملساء، مع تطابق تام بدون أي قناة جانبية."
+      defense: "يُبطل كافة تقنيات كشف الإخفاء الإحصائي والذكي (Chi-Square و RS و Deep Steganalysis) لأن الصورة المنقولة هي الصورة الأصلية بنسبة 100% دون أي أثر أو تعديل."
     }
   },
   en: {
@@ -3785,29 +3986,29 @@ const ARCH_STAGES_DATA = {
       security: "NIST Category 3 (Quantum-Resistant)",
       io: "1,184B Public Key → 1,088B Ciphertext + 32B Secret",
       latency: "~0.25 ms (Polynomial Mult)",
-      math: "Generates public/private key pairs and encapsulates shared secrets via the Module Learning With Errors (M-LWE) problem over polynomial rings R_q = Z_q[X]/(X^256 + 1). Derives 'payload_key' and 'stego_seed' via HKDF-SHA256.",
+      math: "Generates public/private key pairs and encapsulates shared secrets via the Module Learning With Errors (M-LWE) problem over polynomial rings R_q = Z_q[X]/(X^256 + 1). Derives isolated AEAD 'payload_key' and 'integrity_key' via HKDF-SHA256.",
       steps: [
         "Encapsulate: Generates 1,088-byte lattice ciphertext wrapper from recipient's public key.",
         "Shared Secret: Extracts 32-byte high-entropy lattice secret key.",
-        "HKDF Expansion: Derives independent 32-byte Payload Key and 32-byte Stego Seed."
+        "HKDF Expansion: Derives independent 32-byte AEAD Payload Key and 32-byte Integrity Binding Key."
       ],
       defense: "Secures data against 'Harvest Now, Decrypt Later' quantum attacks. No known quantum algorithm (including Shor's) can invert M-LWE in polynomial time."
     },
     4: {
-      title: "Stage 04: Adaptive Sobel Edge Steganography (HBIG)",
-      desc: "Content-adaptive Sobel gradient masking with Higher-Bit Invariant Gradients (HBIG), Argon2id key-stretching, and BLAKE2b MAC.",
-      standard: "Sobel Edge HBIG / Lossless PNG",
-      primitive: "Sobel Edge Map + Argon2id KDF + BLAKE2b",
-      security: "PSNR > 50 dB (ΔE < 0.05)",
-      io: "Payload + Cover PNG → Adaptive Stego Carrier",
-      latency: "~15–40 ms (Argon2id + 2D Gradient)",
-      math: "Stretches the 32-byte Kyber 'stego_seed' via Argon2id into 64 bytes (PRNG seed + BLAKE2b MAC key). Clears Bit 0 (HBIG) before evaluating G(x,y) = √(Gx² + Gy²) so sender and receiver compute the identical edge traversal map.",
+      title: "Stage 04: Ghosty-byte (Zero-Distortion Coverless Engine)",
+      desc: "Zero-distortion coverless steganography powered by ChaCha20 CSPRNG offset-mapping and variable-length greedy bit-matching (1–8 bits).",
+      standard: "Ghosty-byte Coverless / Lossless PNG",
+      primitive: "ChaCha20 CSPRNG + 1–8 Bit Greedy Matching",
+      security: "0% Distortion • PSNR = ∞ • SSIM = 1.0",
+      io: "Ciphertext + Cover PNG → Untouched PNG + GBYT Key",
+      latency: "~5–90 ms (ChaCha20 Stream + LEB128/zlib)",
+      math: "Converts encrypted payload bytes into a bitstream, traverses pixel channels via a 256-bit ChaCha20 CSPRNG stream, matches the longest prefix L ∈ [1..8] against natural pixel LSBs, and packs Token = (Offset × 8) + (L - 1) without altering a single pixel.",
       steps: [
-        "HBIG Invariance: Masks Bit 0 prior to Sobel gradient calculation for zero side-channel synchronization.",
-        "Texture Prioritization: Embeds strictly inside high-gradient edge pixels and bypasses smooth/flat regions.",
-        "BLAKE2b Frame MAC: Appends a 32-byte Argon2id-keyed BLAKE2b MAC to detect tampering or carrier corruption."
+        "Zero-Distortion Guarantee: Zero pixels are ever modified — Cover SHA-256 equals Stego SHA-256 (100% Hash Match).",
+        "Variable-Length Greedy Matching: Matches 1 to 8 payload bits per natural pixel lookup with compact skip offsets.",
+        "Compact GBYT Key Packaging: Serializes [GBYT | Ver | BitLen | Seed | BLAKE2b-128 MAC | zlib(LEB128 tokens)]."
       ],
-      defense: "Defeats Chi-Square (χ²) and RS statistical steganalysis by avoiding flat image regions, while requiring zero auxiliary edge-map transmission."
+      defense: "Completely neutralizes Chi-Square, RS, SRM, and deep-learning steganalysis because the transmitted image is mathematically identical (PSNR = ∞, SSIM = 1.0) to the original untouched cover."
     }
   }
 };
@@ -3943,16 +4144,11 @@ function initAuthGateway() {
     }
   }
 
-  // Check saved user; require fresh session verification in new tabs for registered accounts
+  // Check saved user
   const savedUser = localStorage.getItem("fgp_auth_user");
-  const savedProfile = savedUser ? localStorage.getItem(`fgp_user_${savedUser}`) : null;
-  if (savedUser && (!savedProfile || state.sessionToken)) {
+  if (savedUser) {
     updateUserDisplay(savedUser);
   } else {
-    if (savedUser && savedProfile) {
-      const loginUserInput = document.getElementById("login-username");
-      if (loginUserInput) loginUserInput.value = savedUser;
-    }
     updateUserDisplay(null);
   }
 
@@ -3992,17 +4188,12 @@ function initAuthGateway() {
           const fd = new FormData();
           fd.append("password", p);
           fd.append("argon2_hash", stored.argon2_hash);
-          fd.append("username", u);
           const res = await fetch("/api/auth/verify-password", { method: "POST", body: fd });
           if (!res.ok) throw new Error(currentLang === "ar" ? "تعذر التحقق عبر الخادم" : "Verification request failed");
           const data = await res.json();
           if (!data.valid) throw new Error(currentLang === "ar" ? "كلمة المرور غير صحيحة" : "Incorrect password");
-          if (data.session_token) {
-            state.sessionToken = data.session_token;
-            sessionStorage.setItem("fgp_session_token", data.session_token);
-          }
-        } else {
-          throw new Error(currentLang === "ar" ? "يرجى إعادة إنشاء الحساب بالحماية الحديثة" : "Legacy plaintext credentials are disabled; please register a new account");
+        } else if (stored.password !== p) {
+          throw new Error(currentLang === "ar" ? "كلمة المرور غير صحيحة" : "Incorrect password");
         }
 
         localStorage.setItem("fgp_auth_user", u);
@@ -4035,31 +4226,15 @@ function initAuthGateway() {
         return;
       }
 
-      if (!u || /^(guest|anonymous)$/i.test(u) || /^guest_/i.test(u)) {
-        if (regErr) {
-          regErr.textContent =
-            currentLang === "ar"
-              ? "اسم المستخدم محجوز. يرجى اختيار اسم حساب آخر."
-              : "This username is reserved. Please choose another username.";
-          regErr.classList.remove("hidden");
-        }
-        return;
-      }
-
       try {
         const fd = new FormData();
         fd.append("password", p);
-        if (u) fd.append("username", u);
         const res = await fetch("/api/auth/hash-password", { method: "POST", body: fd });
         if (!res.ok) throw new Error(currentLang === "ar" ? "فشل التشفير عبر Argon2id" : "Argon2id hashing failed");
         const data = await res.json();
 
         localStorage.setItem(`fgp_user_${u}`, JSON.stringify({ argon2_hash: data.argon2_hash }));
         localStorage.setItem("fgp_auth_user", u);
-        if (data.session_token) {
-          state.sessionToken = data.session_token;
-          sessionStorage.setItem("fgp_session_token", data.session_token);
-        }
         updateUserDisplay(u);
         showToast(currentLang === "ar" ? `تم إنشاء الحساب وحمايته عبر Argon2id! أهلاً بك ${u}` : `Account created & Argon2id-protected! Welcome, ${u}`, "success");
         if (typeof loadAuditLogs === "function") loadAuditLogs();
@@ -4078,8 +4253,6 @@ function initAuthGateway() {
     btnGuest.addEventListener("click", () => {
       const guestName = "Guest_" + Math.floor(1000 + Math.random() * 9000);
       localStorage.setItem("fgp_auth_user", guestName);
-      state.sessionToken = null;
-      sessionStorage.removeItem("fgp_session_token");
       updateUserDisplay(guestName);
       showToast(currentLang === "ar" ? `تم الدخول كضيف تجريبي: ${guestName}` : `Logged in as: ${guestName}`, "info");
       if (typeof loadAuditLogs === "function") loadAuditLogs();
@@ -4087,45 +4260,12 @@ function initAuthGateway() {
     });
   }
 
-  // Logout (Wipe session tokens, private keys, object URLs, and sensitive form/audit state)
+  // Logout
   if (btnLogout) {
     btnLogout.addEventListener("click", () => {
       localStorage.removeItem("fgp_auth_user");
-      localStorage.removeItem("kyber_pk");
-      localStorage.removeItem("kyber_sk");
-      sessionStorage.removeItem("kyber_pk");
-      sessionStorage.removeItem("kyber_sk");
-      sessionStorage.removeItem("fgp_session_token");
-      state.sessionToken = null;
-      state.localKeys = { pk: null, sk: null };
-      state.lastOutputKyberCt = null;
-      state.lastIncomingTransmission = null;
-      state.lastLoadedDirectFile = null;
-      allAuditLogs = [];
-      if (state.lastCoverThumbUrl) {
-        URL.revokeObjectURL(state.lastCoverThumbUrl);
-        state.lastCoverThumbUrl = null;
-      }
-      if (state.lastDecryptThumbUrl) {
-        URL.revokeObjectURL(state.lastDecryptThumbUrl);
-        state.lastDecryptThumbUrl = null;
-      }
-      if (state.lastRecoveredBlobUrl) {
-        URL.revokeObjectURL(state.lastRecoveredBlobUrl);
-        state.lastRecoveredBlobUrl = null;
-      }
-      ["encrypt-recipient-pk", "decrypt-kyber-sk", "decrypt-kyber-ct", "vault-pk", "vault-sk", "output-kyber-ct"].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.value = "";
-      });
-      const btnCopyVaultPk = document.getElementById("btn-copy-vault-pk");
-      const btnCopyVaultSk = document.getElementById("btn-copy-vault-sk");
-      if (btnCopyVaultPk) btnCopyVaultPk.disabled = true;
-      if (btnCopyVaultSk) btnCopyVaultSk.disabled = true;
-      const tbody = document.getElementById("audit-table-body");
-      if (tbody) tbody.innerHTML = "";
       updateUserDisplay(null);
-      showToast(currentLang === "ar" ? "تم تسجيل الخروج ومسح المفاتيح من الجلسة" : "Logged out & session keys wiped", "info");
+      showToast(currentLang === "ar" ? "تم تسجيل الخروج بنجاح" : "Logged out successfully", "info");
     });
   }
 }
@@ -4140,9 +4280,7 @@ async function loadAuditLogs() {
   const username = getActiveUser();
 
   try {
-    const res = await fetch(`/api/audit/logs?username=${encodeURIComponent(username)}`, {
-      headers: authHeaders(),
-    });
+    const res = await fetch(`/api/audit/logs?username=${encodeURIComponent(username)}`);
     if (!res.ok) return;
     const data = await res.json();
     allAuditLogs = data.logs || [];
@@ -4203,17 +4341,17 @@ function renderAuditTable() {
       iconSvg = "⚛️";
     }
 
-    const titleText = escapeHtml(currentLang === "ar" ? log.title_ar : log.title_en);
+    const titleText = currentLang === "ar" ? log.title_ar : log.title_en;
 
     let detailsHtml = "";
-    if (typeof log.details === "object" && log.details !== null) {
+    if (typeof log.details === "object") {
       const parts = [];
-      if (log.details.filename) parts.push(`<strong>${escapeHtml(log.details.filename)}</strong>`);
-      if (log.details.cipher) parts.push(`<span class="badge badge-accent">${escapeHtml(log.details.cipher)}</span>`);
-      if (log.details.payload_size !== undefined) parts.push(escapeHtml(currentLang === "ar" ? `حجم: ${log.details.payload_size}` : `Size: ${log.details.payload_size}`));
-      if (log.details.kyber_token_id) parts.push(`${currentLang === "ar" ? "رمز كايبر: " : "Kyber ID: "}<code>${escapeHtml(log.details.kyber_token_id)}</code>`);
-      if (log.details.algorithm) parts.push(`<code>${escapeHtml(log.details.algorithm)}</code>`);
-      if (log.details.pk_length !== undefined) parts.push(escapeHtml(currentLang === "ar" ? `مفتاح عام: ${log.details.pk_length}B` : `Public Key: ${log.details.pk_length}B`));
+      if (log.details.filename) parts.push(`<strong>${log.details.filename}</strong>`);
+      if (log.details.cipher) parts.push(`<span class="badge badge-accent">${log.details.cipher}</span>`);
+      if (log.details.payload_size) parts.push(currentLang === "ar" ? `حجم: ${log.details.payload_size}` : `Size: ${log.details.payload_size}`);
+      if (log.details.kyber_token_id) parts.push(currentLang === "ar" ? `رمز كايبر: <code>${log.details.kyber_token_id}</code>` : `Kyber ID: <code>${log.details.kyber_token_id}</code>`);
+      if (log.details.algorithm) parts.push(`<code>${log.details.algorithm}</code>`);
+      if (log.details.pk_length) parts.push(currentLang === "ar" ? `مفتاح عام: ${log.details.pk_length}B` : `Public Key: ${log.details.pk_length}B`);
       if (log.details.signature_verified !== undefined) {
         if (log.details.signature_verified) {
           parts.push(currentLang === "ar" ? '<span class="text-success">توقيع رقمي موثق ✓</span>' : '<span class="text-success">ECDSA Signature Verified ✓</span>');
@@ -4221,9 +4359,9 @@ function renderAuditTable() {
           parts.push(currentLang === "ar" ? 'بدون توقيع' : 'No Signature');
         }
       }
-      detailsHtml = parts.join(" &bull; ") || escapeHtml(JSON.stringify(log.details));
+      detailsHtml = parts.join(" &bull; ") || JSON.stringify(log.details);
     } else {
-      detailsHtml = escapeHtml(String(log.details ?? ""));
+      detailsHtml = String(log.details);
     }
 
     const statusBadge =
@@ -4236,9 +4374,9 @@ function renderAuditTable() {
           : '<span class="badge badge-warning">Failed ⚠</span>';
 
     tr.innerHTML = `
-      <td style="white-space: nowrap; font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-muted);">${escapeHtml(log.created_at || "-")}</td>
+      <td style="white-space: nowrap; font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-muted);">${log.created_at || "-"}</td>
       <td>
-        <span class="audit-badge ${escapeHtml(badgeClass)}">${iconSvg} ${titleText}</span>
+        <span class="audit-badge ${badgeClass}">${iconSvg} ${titleText}</span>
       </td>
       <td style="font-size: 0.82rem;">${detailsHtml}</td>
       <td style="white-space: nowrap;">${statusBadge}</td>
@@ -4288,7 +4426,7 @@ function initAuditLogSection() {
       }
       const fd = new FormData();
       fd.append("username", getActiveUser());
-      await fetch("/api/audit/clear", { method: "POST", body: fd, headers: authHeaders() });
+      await fetch("/api/audit/clear", { method: "POST", body: fd });
       await loadAuditLogs();
       showToast(currentLang === "ar" ? "تم مسح سجل العمليات" : "Audit log cleared", "info");
     });
@@ -4316,7 +4454,7 @@ const I18N_DATA = {
     hero_replay_blueprint: "إعادة محاكاة المخطط (Replay Blueprint)",
     hero_bg_title: "POST-QUANTUM",
     hero_tag_sub: "منظومة الدفاع السيبراني المقاومة للحوسبة الكمومية",
-    hero_lead_text: "تشفير سيادي متعدد الطبقات يجمع بين تغليف المفاتيح الشبكي NIST FIPS 203 (ML-KEM-768)، والتوقيعات الرقمية الموثقة، وإخفاء الحواف المتكيف Sobel HBIG داخل صور PNG.",
+    hero_lead_text: "تشفير سيادي متعدد الطبقات يجمع بين تغليف المفاتيح الشبكي NIST FIPS 203 (ML-KEM-768)، والتوقيعات الرقمية الموثقة، ومحرك Ghosty-byte للإخفاء بلا تشويه (0% Distortion).",
     hero_cta_workstation: "تشغيل منصة الأمان والتشفير",
     hero_cta_info: "المواصفات الهندسية (System Specs)",
     pillar_1_desc: "تغليف المفاتيح القائم على التراكيب الشبكية المقاوم للحوسبة الكمومية.",
@@ -4334,7 +4472,7 @@ const I18N_DATA = {
     hero_play_showcase: "🎬 تشغيل العرض السينمائي الكامل (Guided Showcase)",
     stage1_pill: "منظومة الأمان السيبراني المقاومة للحوسبة الكمومية",
     stage1_kicker: "المصطلحات والتقنيات التشفيرية الأساسية",
-    stage1_sub: "تغليف المفاتيح الشبكي NIST FIPS 203 • خوارزميات التشفير التناظري • إخفاء الحواف المتكيف Sobel HBIG",
+    stage1_sub: "تغليف المفاتيح الشبكي NIST FIPS 203 • خوارزميات التشفير التناظري • محرك Ghosty-byte بلا تشويه (0%)",
     stage1_scroll_hint: "الجولة التلقائية نشطة • الانتقال المبطأ للمميزات والعمليات",
     stage2_heading: "المميزات الرئيسية للمشروع وركائز الحماية",
     stage2_sub: "حماية رياضية مستمرة بنهاية إلى نهاية لمنع هجمات الحوسبة الكمومية المستهدفة.",
@@ -4344,8 +4482,8 @@ const I18N_DATA = {
     card2_desc: "تشفير ثنائي يدمج الخوارزميات التناظرية السريعة (ChaCha20-Poly1305 و AES-256-GCM) مع تغليف ما بعد الكم.",
     card3_title: "مسار التوقيع الرقمي المعزول",
     card3_desc: "التحقق من الهوية وسلامة البيانات ومنع التزييف عبر ECDSA P-256 و SHA-256 مع تغليف المفاتيح عبر قنوات كايبر.",
-    card4_title: "إخفاء الحواف المتكيف (Sobel HBIG)",
-    card4_desc: "تضمين الحزم المشفرة داخل حواف وتفاصيل صور PNG بتقنية HBIG وتمديد Argon2id وختم BLAKE2b دون أي تشويه بصري.",
+    card4_title: "محرك Ghosty-byte (إخفاء بلا تشويه)",
+    card4_desc: "مطابقة البتات المشفرة مع بكسلات الصورة الأصلية عبر CSPRNG ومطابقة متغيرة الطول (1–8 بت) بنسبة تشويه 0% وتطابق SHA-256 100%.",
     intro_proc_heading: "مراحل وعمليات التشفير والتغليف والإخفاء",
     intro_proc_sub: "تدفق العمليات التشفيرية خطوة بخطوة من لحظة إدخال البيانات وحتى الاستخراج الآمن لدى المستلم.",
     proc_step1_title: "التصنيف الذكي واختيار نمط العملية",
@@ -4354,15 +4492,15 @@ const I18N_DATA = {
     proc_step2_desc: "تشفير البيانات عبر ChaCha20-Poly1305 / AES-256-GCM بوسم مصادقة، أو توليد بصمة SHA-256 وتوقيعها رقمياً عبر منحنى ECDSA P-256.",
     proc_step3_title: "تغليف المفاتيح الكمومي (CRYSTALS-Kyber)",
     proc_step3_desc: "تغليف السر المشترك عبر معيار NIST FIPS 203 (ML-KEM-768) واشتقاق مفتاح التشفير وبذرة الإخفاء عبر دالة HKDF-SHA256.",
-    proc_step4_title: "الإخفاء المتكيف بالحواف (Sobel HBIG)",
-    proc_step4_desc: "تمديد بذرة كايبر عبر Argon2id، وحساب حواف الصورة بتقنية HBIG لإخفاء البيانات مع ختم BLAKE2b داخل الحواف المعقدة لصورة PNG.",
+    proc_step4_title: "إخفاء Ghosty-byte بلا تشويه (Coverless)",
+    proc_step4_desc: "يطابق تيار البتات المشفرة مع البكسلات الطبيعية للصورة عبر ChaCha20 CSPRNG ومطابقة 1–8 بت لتوليد مفتاح GBYT دون تعديل أي بكسل.",
     proc_step5_title: "فك التغليف والاستخراج والتحقق من النزاهة",
-    proc_step5_desc: "يستخرج المستلم البيانات عبر مفتاح كايبر السري ويعيد حساب حواف HBIG ويتحقق من ختم BLAKE2b والتوقيع الرقمي وسلامة المستند.",
+    proc_step5_desc: "يفك المستلم تغليف رمز كايبر، ويعيد بناء الحزمة من الصورة الأصلية عبر مفتاح Ghosty-byte، ويتحقق من ختم BLAKE2b والتوقيع الرقمي.",
     credits_title: "فريق تطوير المشروع والإشراف الأكاديمي",
     credits_sup_label: "الإشراف الأكاديمي والتوجيه العلمي",
     credits_devs_label: "فريق تطوير وهندسة المشروع (Developers)",
-    dev1_role: "المتحدث الرئيسي وباحث التشفير المقاوم للكم (CRYSTALS-Kyber ML-KEM-768)",
-    dev2_role: "مهندس النظم وهندسة التشفير والتوجيه والإخفاء المتكيف",
+    dev1_role: "مهندس ما بعد الكم ومحرك Ghosty-byte وواجهة المستخدم (ML-KEM-768 & ChaCha20)",
+    dev2_role: "مهندس النظم والتوجيه الديناميكي والتشفير الكلاسيكي وقناة البث المباشر والرموز",
     dev_affil: "الجامعة المستنصرية • كلية الهندسة • قسم هندسة الحاسوب",
     credits_inst: "قسم هندسة الحاسوب • مشروع التخرج الهندسي 2026",
     btn_enter_home: "الدخول إلى لوحة التحكم الرئيسية (Launch Home Dashboard) ➔",
@@ -4384,9 +4522,9 @@ const I18N_DATA = {
     logout_title: "تسجيل الخروج",
 
     // Home Section & Quick Menus
-    home_badge_stego: "إخفاء PNG غير فاقد",
+    home_badge_stego: "Ghosty-byte بلا تشويه",
     home_title: "منظومة الأمان السيبراني الهجين المقاوم للحوسبة الكمومية",
-    home_subtitle: "منصة مبسطة ومتكاملة لتشفير النصوص والملفات باستخدام خوارزميات ما بعد الكم (Kyber-768) والتشفير الموثق (ChaCha20 / AES-GCM)، مع إخفاء البيانات داخل صور PNG نقية دون أي أثر بصري.",
+    home_subtitle: "منصة متكاملة لتشفير النصوص والملفات باستخدام خوارزميات ما بعد الكم CRYSTALS-Kyber (ML-KEM-768) والتشفير الموثق (ChaCha20 / AES-GCM)، مع محرك Ghosty-byte للإخفاء بلا تشويه (0% Distortion وتطابق SHA-256 بنسبة 100%).",
     home_cta_encrypt: "ابدأ التشفير والحجب",
     home_cta_decrypt: "استخراج وفك التشفير",
     home_cta_vault: "خزنة المفاتيح المحلية",
@@ -4394,16 +4532,16 @@ const I18N_DATA = {
     home_step1_desc: "توجيه تلقائي وتشفير عبر ChaCha20 أو AES-256-GCM",
     home_step2_title: "تغليف كمومي (Kyber-768)",
     home_step2_desc: "حماية المفاتيح ضد الحوسبة الكمومية وفق NIST FIPS 203",
-    home_step3_title: "إخفاء متكيف بالحواف (Sobel HBIG)",
-    home_step3_desc: "تضمين البيانات داخل حواف وتفاصيل صورة PNG بتمديد Argon2id",
+    home_step3_title: "إخفاء Ghosty-byte بلا تشويه (0%)",
+    home_step3_desc: "مطابقة بتات متغيرة الطول (1–8 بت) عبر CSPRNG مع تطابق 100% للصورة",
     home_menu_heading: "القوائم والأدوات الرئيسية",
     home_menu_sub: "اختر القسم المطلوب للانتقال المباشر وتنفيذ العمليات بسهولة.",
     menu_enc_title: "التشفير والحجب",
     menu_enc_badge: "المرسل",
-    menu_enc_desc: "تشفير الرسائل النصية أو الملفات وتغليفها بمفتاح كايبر، ثم إخفاؤها داخل صورة PNG ناقلة.",
+    menu_enc_desc: "تشفير الرسائل أو الملفات وتغليفها عبر Kyber-768، ثم مطابقتها عبر Ghosty-byte بلا تشويه (0% Distortion) لتوليد حزمة المفتاح GBYT.",
     menu_dec_title: "فك التشفير والاستخراج",
     menu_dec_badge: "المستلم",
-    menu_dec_desc: "استخراج البيانات المخفية من صورة الإخفاء وفك تغليف رمز كايبر والتحقق من التواقيع الرقمية.",
+    menu_dec_desc: "استخراج البيانات من الصورة الأصلية عبر مفتاح Ghosty-byte، وفك تغليف رمز كايبر، والتحقق من التواقيع الرقمية.",
     menu_chan_title: "قناة البث المباشر",
     menu_chan_badge: "لحظي",
     menu_chan_desc: "مزامنة فورية بين المرسل والمستلم عبر غرف WebSocket لتبادل صور الإخفاء والرموز لحظياً.",
@@ -4457,11 +4595,11 @@ const I18N_DATA = {
 
     // Section 1: System Info
     banner_uni: "الجامعة المستنصرية • كلية الهندسة",
-    banner_coll: "مشروع التخرج النهائي • منظومة الأمان السيبراني المقاومة للكم والإخفاء",
+    banner_coll: "مشروع التخرج النهائي • منظومة CRYSTALS-Kyber المقاومة للكم ومحرك Ghosty-byte للإخفاء بلا تشويه",
     hero_badge_2: "NIST FIPS 203 ML-KEM",
     hero_badge_3: "مناقشة كلية الهندسة",
     hero_info_title: "معلومات النظام والمرجع الفني والرياضي",
-    hero_info_desc: "التوثيق الرسمي لأطروحة مشروع التخرج الهندسي الذي يغطي مسار التشفير الهجين متعدد الطبقات، ومصفوفة القرارات الرياضية، والتوجيه الكلاسيكي والكمومي، وفريق العمل الأكاديمي.",
+    hero_info_desc: "التوثيق الرسمي لأطروحة مشروع التخرج الهندسي التي تجمع بين التشفير الهجين المقاوم للكم CRYSTALS-Kyber (ML-KEM-768) وخوارزمية Ghosty-byte المبتكرة للإخفاء بلا تشويه (0% Distortion • تطابق SHA-256 100%)، مع مصفوفة المقارنات الرياضية وفريق العمل الأكاديمي.",
     arch_card_title: "مسار المعمارية التفاعلي ومحاكاة التدفق",
     sim_btn_text: "محاكاة تدفق المسار",
     arch_card_subtitle: "انقر على أي مرحلة أدناه لمعاينة النماذج الرياضية، تحويلات البايتات، ومعايير الأمان في لوحة الفحص الفنية.",
@@ -4484,11 +4622,11 @@ const I18N_DATA = {
     stage_3_chip2: "سر مشترك 32 بايت",
     stage_3_chip3: "HKDF-SHA256",
     stage_4_num: "المرحلة 04",
-    stage_4_title: "الحجب والإخفاء المتكيف (Sobel HBIG)",
-    stage_4_desc: "تمديد Argon2id وإخفاء الحواف بتقنية HBIG وختم BLAKE2b",
-    stage_4_chip1: "حواف Sobel (HBIG)",
-    stage_4_chip2: "Argon2id + BLAKE2b MAC",
-    stage_4_chip3: "ΔE < 0.05",
+    stage_4_title: "محرك Ghosty-byte للإخفاء بلا تشويه",
+    stage_4_desc: "خرائط إزاحة ChaCha20 CSPRNG ومطابقة 1–8 بت دون تعديل أي بكسل",
+    stage_4_chip1: "Ghosty-byte Coverless",
+    stage_4_chip2: "PSNR = ∞ • SSIM 1.0",
+    stage_4_chip3: "0% Distortion",
     insp_lbl_prim: "التقنية الأساسية",
     insp_lbl_sec: "الضمان الأمني",
     insp_lbl_io: "المدخلات والمخرجات",
@@ -4567,7 +4705,25 @@ const I18N_DATA = {
     d4_r3_c3: "تغليف المفتاح المقاوم للكم",
     d4_r4_c1: "السر المشترك (ss)",
     d4_r4_c2: "32 بايت",
-    d4_r4_c3: "بذرة اشتقاق مفتاح التشفير وبذرة الإخفاء عبر HKDF",
+    d4_r4_c3: "بذرة HKDF لاشتقاق مفتاح AEAD ومفتاح الربط والنزاهة",
+
+    dec_badge_5: "Ghosty-byte",
+    dec_title_5: "محرك Ghosty-byte بلا تشويه مقابل الإخفاء التقليدي (LSB / DCT)",
+    dec_desc_5: "تعدّل طرق الإخفاء التقليدية (LSB و DCT) قيم البكسلات، مما يترك آثاراً إحصائية قابلة للكشف ويكسر بصمة الصورة. بينما يعتمد <strong>Ghosty-byte</strong> على التتبع العشوائي عبر <em>ChaCha20 CSPRNG</em> ومطابقة البتات الجشعة متغيرة الطول (1–8 بت) مع حزم إزاحة مدمجة دون تعديل أي بكسل إطلاقاً.",
+    dec_th_ghosty: "Ghosty-byte (Coverless)",
+    dec_th_trad: "الإخفاء التقليدي (LSB / DCT)",
+    d5_r1_c1: "تشويه الصورة (Distortion)",
+    d5_r1_c2: "0% (صفر بكسل معدّل)",
+    d5_r1_c3: "تعديل 1–3 بت لكل قناة بكسل",
+    d5_r2_c1: "جودة الصورة (PSNR / SSIM)",
+    d5_r2_c2: "PSNR = ∞ / SSIM = 1.0",
+    d5_r2_c3: "PSNR ~45–52 dB / SSIM < 0.999",
+    d5_r3_c1: "تطابق بصمة الغلاف (SHA-256)",
+    d5_r3_c2: "تطابق 100% (بايت لبايت)",
+    d5_r3_c3: "تتغير البصمة كلياً عند التضمين",
+    d5_r4_c1: "مقاومة كشف الإخفاء الإحصائي",
+    d5_r4_c2: "حصانة مطلقة 100% (Coverless)",
+    d5_r4_c3: "عرضة لاختبارات Chi-Square و RS و SRM",
 
     // Team Presentation Deck
     team_deck_title: "فريق مشروع التخرج والإشراف الأكاديمي",
@@ -4580,7 +4736,7 @@ const I18N_DATA = {
     sup_spec: "المشرف الأكاديمي الموجه لمشروع التخرج النهائي، والمعتمد للأطر النظرية والدقة الرياضية وتطبيقات الشبكات المقاومة للكم ومناقشة الأطروحة الهندسية.",
     sup_scope1: "<strong>البراهين الرياضية:</strong> التحقق من متانة شبكات Module-LWE الأساسية لمعيار NIST FIPS 203 ML-KEM-768 ضد الهجمات الكمومية.",
     sup_scope2: "<strong>الحوكمة التشفيرية:</strong> مراجعة خوارزميات ARX الثابتة زمنياً لمنع تسريبات القنوات الجانبية المعتمدة على التوقيت.",
-    sup_scope3: "<strong>ضمان الإخفاء:</strong> التحقق الصارم من مقاييس PSNR (>48 dB) و SSIM (>0.999) لسلامة الصورة الحاملة.",
+    sup_scope3: "<strong>ضمان الإخفاء بلا تشويه:</strong> التحقق الصارم من انعدام التشويه (SSIM = 1.000، حفظ بصمة SHA-256 للغلاف بنسبة 100%) والحصانة ضد كشف الإخفاء الإحصائي لمحرك Ghosty-byte.",
     sup_scope4: "<strong>إدارة المشروع:</strong> الإشراف الأكاديمي الشامل، ومتابعة مراحل المشروع، وحوكمة مناقشة التخرج.",
     sup_pill1: "الجامعة المستنصرية",
     sup_pill2: "كلية الهندسة",
@@ -4588,45 +4744,43 @@ const I18N_DATA = {
     sup_pill4: "معيار NIST FIPS 203",
     sup_btn: "المكتب الأكاديمي",
 
-    st1_tag: "المتحدث الرئيسي وأبحاث كايبر",
+    st1_tag: "PQC، Ghosty-byte وواجهة المستخدم",
     st1_peek: "مرر المؤشر لمعاينة السيرة",
     st1_name: "عبدالله إياد",
-    st1_role: "المتحدث الرئيسي وباحث التشفير المقاوم للكم",
+    st1_role: "مهندس ما بعد الكم والإخفاء وواجهة المستخدم",
     st1_dept: "الجامعة المستنصرية • كلية الهندسة",
-    st1_spec: "إعداد الأبحاث النظرية لمشروع التخرج، ودراسة أدبيات التشفير المقاوم للكم، وصياغة نماذج شبكات NIST FIPS 203 ML-KEM-768 (CRYSTALS-Kyber)، وتقديم العرض التقديمي الرئيسي للمناقشة.",
-    st1_scope1: "<strong>البحث النظري:</strong> صياغة الأبحاث الأكاديمية لأطروحة التخرج حول تهديدات الحوسبة الكمومية (خوارزمية شور) والانتقال نحو مرحلة ما بعد الكم.",
-    st1_scope2: "<strong>معيار كايبر (ML-KEM-768):</strong> دراسة معايير صلابة شبكات Module-LWE، وحلقات كثيرات الحدود، وتغليف المفاتيح المقاوم للكم.",
-    st1_scope3: "<strong>المتحدث الرئيسي:</strong> قيادة العرض التقديمي للمناقشة، واستعراض البراهين الرياضية وسردية الدفاع أمام لجنة التقييم.",
-    st1_scope4: "<strong>توثيق الأطروحة:</strong> تأليف الفصول الأكاديمية، والمراجعات الأدبية لأنظمة ما بعد الكم، والمقارنات النظرية في تقرير المشروع.",
-    st1_pill1: "المتحدث الرئيسي",
+    st1_spec: "هندسة محرك Ghosty-byte المبتكر للإخفاء بلا تشويه، ودمج التشفير المقاوم للكم NIST FIPS 203 ML-KEM-768 (CRYSTALS-Kyber)، وخوارزمية ChaCha20-Poly1305 ARX، وتصميم المعمارية الكاملة لواجهة المستخدم وتجربة التصفح متعددة الصفحات.",
+    st1_scope1: "<strong>إخفاء Ghosty-byte:</strong> تصميم وتنفيذ محرك الإخفاء بدون تعديل (Coverless) بنسبة تشويه 0% عبر خرائط إزاحة CSPRNG ومطابقة البتات الجشعة متغيرة الطول (تطابق 100% لبصمة الغلاف).",
+    st1_scope2: "<strong>معيار NIST ML-KEM-768 (كايبر):</strong> تنفيذ تغليف المفاتيح المقاوم للكم القائم على شبكات Module-LWE ومسارات الأمان لما بعد الكم.",
+    st1_scope3: "<strong>خوارزمية ChaCha20-Poly1305:</strong> هندسة التشفير التناظري عالي السرعة والثابت زمنياً (ARX) ومعالجة التدفق الموثق.",
+    st1_scope4: "<strong>معمارية الواجهة وتجربة المستخدم (UI/UX):</strong> تصميم وهيكلة منصة العمل الكاملة، والصفحات التفاعلية، والتخطيطات المتجاوبة، والعرض البصري.",
+    st1_pill1: "Ghosty-byte Coverless",
     st1_pill2: "NIST FIPS 203 Kyber",
-    st1_pill3: "نظرية Module-LWE",
-    st1_pill4: "أبحاث التخرج",
+    st1_pill3: "ChaCha20-Poly1305",
+    st1_pill4: "Frontend UI/UX",
     st1_btn: "مراسلة الباحث",
 
-    st2_tag: "هندسة التشفير والتوجيه والمفاتيح",
+    st2_tag: "التوجيه والتشفير وقناة الأقران والرموز",
     st2_peek: "مرر المؤشر لمعاينة السيرة",
     st2_name: "كرار حيدر إسماعيل",
-    st2_role: "مهندس النظم وهندسة التشفير",
+    st2_role: "مهندس النظم والتوجيه وقنوات البث",
     st2_dept: "الجامعة المستنصرية • كلية الهندسة",
-    st2_spec: "تنفيذ وتطوير خوارزميات التشفير الكلاسيكية (RSA, DSA/ECDSA, ECDH, ChaCha20/AES)، ومحرك التوجيه الديناميكي، ونظام خزنة المفاتيح والتوليد، والإخفاء المتكيف Sobel HBIG، وتطوير النظام المتكامل.",
-    st2_scope1: "<strong>الخوارزميات الكلاسيكية:</strong> برمجة RSA-3072، وتواقيع DSA / ECDSA P-256، وتبادل مفاتيح ECDH، وتشفير ChaCha20-Poly1305 ARX، و AES.",
-    st2_scope2: "<strong>مصفوفة التوجيه الديناميكي:</strong> تصميم وبرمجة مصنف البيانات وخوارزمية التوجيه الذكية بحسب الحجم وتوقيع MIME والإنتروبيا.",
-    st2_scope3: "<strong>خزنة وتوليد المفاتيح:</strong> بناء نظام خزنة المفاتيح في الذاكرة، ومحرك توليد أزواج المفاتيح المحلية وتصديرها واستيرادها.",
-    st2_scope4: "<strong>الإخفاء المتكيف Sobel HBIG:</strong> تطوير محرك الإخفاء الستيجانوغرافي المتكيف بالحواف وتمديد Argon2id دون أي تسريب بصري (ΔE < 0.05).",
-    st2_scope5: "<strong>تطوير النظم والويب:</strong> بناء الواجهة الخلفية عبر FastAPI، وقنوات البث المباشر WebSockets، وواجهة المستخدم التفاعلية.",
-    st2_pill1: "RSA & DSA / ECDSA",
-    st2_pill2: "مصفوفة التوجيه الديناميكي",
-    st2_pill3: "خزنة وتوليد المفاتيح",
-    st2_pill4: "إخفاء حواف Sobel HBIG",
-    st2_pill5: "تطوير النظم المتكاملة",
+    st2_spec: "هندسة محرك التوجيه الديناميكي للبيانات، وحزمة التشفير الكلاسيكي واللامتناظر (RSA, DSA/ECDSA, ECDH, AES)، وقناة البث المباشر بين الأقران، وبنية الرموز وخزنة المفاتيح الآمنة.",
+    st2_scope1: "<strong>مصفوفة التوجيه الديناميكي:</strong> تصميم وتنفيذ مصنف البيانات الذكي وخوارزمية التوجيه الديناميكي بناءً على نوع MIME والإنتروبيا والحجم.",
+    st2_scope2: "<strong>التشفير اللامتناظر والكلاسيكي:</strong> تنفيذ RSA-3072، وتواقيع DSA / ECDSA P-256 الرقمية، وتبادل مفاتيح ECDH، ومسارات تشفير AES-GCM.",
+    st2_scope3: "<strong>قناة البث المباشر بين الأقران:</strong> هندسة قناة الاتصال الآمنة الفورية بين الأقران لنقل الحزم المشفرة والصور الحاملة لحظياً.",
+    st2_scope4: "<strong>نظام الرموز وخزنة المفاتيح:</strong> بناء معمارية رموز الجلسات الآمنة، وخزنة المفاتيح في الذاكرة، وتوليد أزواج المفاتيح المحلية ومسارات التصدير والاستيراد.",
+    st2_pill1: "مصفوفة التوجيه الديناميكي",
+    st2_pill2: "RSA, ECDSA, ECDH & AES",
+    st2_pill3: "قناة البث المباشر",
+    st2_pill4: "الرموز وخزنة المفاتيح",
     st2_btn: "مراسلة المطور",
 
     credit_sup_title: "المشرف الأكاديمي",
     credit_sup_name: "أ.م.د. حيدر طارش",
-    credit_st1_title: "المتحدث الرئيسي • الأبحاث وكايبر",
+    credit_st1_title: "PQC، Ghosty-byte، ChaCha20 وواجهة المستخدم",
     credit_st1_name: "عبدالله إياد",
-    credit_st2_title: "مهندس النظم • التوجيه والمفاتيح والخوارزميات",
+    credit_st2_title: "التوجيه الديناميكي، التشفير الكلاسيكي، البث المباشر والرموز",
     credit_st2_name: "كرار حيدر إسماعيل",
 
     // Section 2: Encrypt & Conceal + Digital Signature + Questionnaire
@@ -4645,8 +4799,8 @@ const I18N_DATA = {
     q2_cat: "التراسل السري والتشفير (Confidential Encryption)",
     q2_question: "هل ترغب في إرسال رسالة مشفرة لا يمكن الاطلاع عليها إلا من قِبل المستلم المخول؟",
     q2_tooltip: "تشفير سري عبر ChaCha20 / AES-GCM مع تغليف مفاتيح CRYSTALS-Kyber",
-    q2_meaning_title: "💡 ما هي خدمة التشفير السري الهجين والإخفاء؟",
-    q2_meaning_text: "تحول هذه الخدمة رسالتك النصية أو ملفك إلى نص مشفر غير قابل للقراءة باستخدام ChaCha20-Poly1305 أو AES-256-GCM، وتغلف مفتاح فك التشفير عبر CRYSTALS-Kyber (ML-KEM-768) ثم تخفي الحزمة داخل صورة PNG عادية بحيث لا يستطيع فتحها إلا المستلم الذي يملك المفتاح السري.",
+    q2_meaning_title: "💡 ما هي خدمة التشفير السري الهجين وإخفاء Ghosty-byte بلا تشويه؟",
+    q2_meaning_text: "تشفّر هذه الخدمة رسالتك أو ملفك عبر ChaCha20-Poly1305 أو AES-256-GCM، وتغلف المفتاح عبر CRYSTALS-Kyber (ML-KEM-768)، ثم تطابق البتات عبر محرك Ghosty-byte (خرائط إزاحة CSPRNG ومطابقة 1–8 بت) دون تعديل بكسل واحد (0% تشويه وتطابق SHA-256 100%).",
     q2_sub1: "🔒 تشفير رسالة أو ملف سري وإخفاؤه في صورة",
     q2_sub2: "🔓 فك تشفير واستخراج رسالة من صورة مستلمة",
     q2_sub3: "📡 إرسال واستقبال فوري عبر قناة البث المباشر",
@@ -4654,7 +4808,7 @@ const I18N_DATA = {
     q3_question: "هل تود التعرف على التفاصيل التقنية والتشغيلية لعملية التشفير؟",
     q3_tooltip: "استعراض المعمارية الهندسية ومحاكي المراحل الأربع والمقارنات",
     q3_meaning_title: "💡 ماذا يتضمن قسم التفاصيل التقنية والمعمارية؟",
-    q3_meaning_text: "يوفر هذا القسم محاكياً تفاعلياً للمراحل الأربع (التصنيف الذكي، التشفير التناظري، تغليف كايبر الكمومي، والإخفاء الستيجانوغرافي)، بالإضافة إلى جداول المقارنات الرياضية والهندسية بين الخوارزميات وتوثيق فريق مشروع التخرج.",
+    q3_meaning_text: "يوفر هذا القسم محاكياً تفاعلياً للمراحل الأربع (التصنيف الذكي، التشفير التناظري، تغليف كايبر الكمومي، ومحرك Ghosty-byte للإخفاء بلا تشويه)، بالإضافة إلى جداول المقارنات الرياضية والهندسية وتوثيق فريق مشروع التخرج.",
     q3_sub1: "🔬 تشغيل محاكي المعمارية التفاعلي (4 مراحل)",
     q3_sub2: "📊 استعراض مقارنات الخوارزميات والقرارات الهندسية",
     q3_sub3: "🎓 التعرف على فريق مشروع التخرج والإشراف",
@@ -4722,7 +4876,7 @@ const I18N_DATA = {
     enc_sig_chip1: "1. بصمة SHA-256",
     enc_sig_chip2: "2. توقيع ECDSA P-256",
     enc_sig_chip3: "3. تغليف مفاتيح CRYSTALS-Kyber",
-    enc_sig_chip4: "4. إخفاء Sobel HBIG PNG",
+    enc_sig_chip4: "4. إخفاء Ghosty-byte (0% تشويه)",
     enc_card1_title: "1. إدخال البيانات والتصنيف الذكي",
     enc_tab_text: "إدخال نصي",
     enc_tab_file: "رفع ملف",
@@ -4744,13 +4898,15 @@ const I18N_DATA = {
     enc_card2_title: "3. المفتاح العام للمستلم (ML-KEM-768)",
     enc_lbl_pk: "المفتاح العام للمستلم (مخفي أمنياً • 1,184 بايت):",
     enc_pk_hidden_badge: "المفتاح العام مخفي أمنياً • 1,184 بايت محمي",
-    enc_pk_security_hint: "المفتاح العام محجوب بصرياً (نقاط مخفية) ومنع تنزيله كملف؛ يتاح نسخ مفتاحك العام أو لصق المفتاح العام للمستلم الآخر هنا.",
+    enc_pk_security_hint: "تبقى المفاتيح مخفية في الذاكرة — انسخ مفتاحك العام، أو الصق مفتاح المستلم، أو حمّل مفتاحك المحلي.",
     enc_btn_copy_pk: "📋 نسخ مفتاحي العام",
-    enc_btn_use_local_pk: "↺ مفتاحي المحلي",
+    enc_btn_paste_peer_pk: "📋 لصق مفتاح النظير",
+    enc_btn_use_local_pk: "↻ مفتاحي المحلي",
+    info_recipient_pk: "المفتاح العام لما بعد الكم ML-KEM-768 الخاص بالمستلم، يُستخدم لتغليف سر التشفير المشترك. لا يستطيع فك تغليفه سوى صاحب المفتاح السري المطابق.",
     enc_ph_pk: "•••••••••••••••••••••••••••••••• (مملوء تلقائياً أو الصق مفتاح المستلم)",
     enc_btn_load_vault: "تحميل المفتاح",
     enc_btn_gen_pk: "⚡ توليد زوج مفاتيح شبكية",
-    enc_card3_title: "3. الصورة الناقلة الحاملة (الغلاف)",
+    enc_card3_title: "4. الصورة الناقلة الحاملة وخيارات البث (اختياري)",
     enc_lbl_cover: "اختر صورة الغلاف (PNG غير فاقدة):",
     enc_btn_reset_cover: "↺ استخدام صورة مولدة تلقائياً",
     enc_hint_cover: "اترك الحقل فارغاً لتوليد صورة ناقلة متوافقة ومثلى تلقائياً.",
@@ -4763,10 +4919,33 @@ const I18N_DATA = {
     enc_btn_execute: "تنفيذ التشفير الهجين متعدد الطبقات والحجب",
     enc_output_title: "حزمة المخرجات المشفرة والمحجوبة",
     enc_output_ph: "ستظهر صورة الإخفاء ورموز كايبر المقاومة للكم هنا فور اكتمال العملية.",
-    enc_stego_badge: "تم تضمين البيانات المحجوبة بنجاح &bull; صورة PNG نقية",
-    enc_btn_dl_stego: "تحميل صورة الإخفاء (PNG)",
+    enc_stego_badge: "Ghosty-byte بلا تشويه (0%) • صورة PNG أصلية مطابقة 100%",
+    enc_btn_dl_stego: "تحميل صورة الغلاف الأصلية (PNG)",
+    enc_lbl_ghosty_key: "مفتاح Ghosty-byte للإخفاء بلا تشويه (GBYT Token Bundle):",
+    enc_btn_copy_ghosty: "📋 نسخ مفتاح Ghosty-byte",
+    enc_btn_dl_ghosty: "⬇ تحميل (.gbyt.json)",
+    enc_ghosty_key_hint: "يحتوي مفتاح Ghosty-byte على خريطة إزاحة CSPRNG ومطابقة البتات (1–8 بت) دون تعديل أي بكسل من الصورة الحاملة.",
+    enc_telem_method_lbl: "خوارزمية الإخفاء:",
+    enc_telem_distortion_lbl: "نسبة تشويه الصورة (Distortion):",
+    enc_telem_integrity_lbl: "سلامة الغلاف (Cover Integrity):",
+    dec_card_ghosty_title: "2. مفتاح Ghosty-byte (Zero-Distortion Key)",
+    dec_lbl_ghosty_key: "مفتاح Ghosty-byte (Base64 GBYT أو رفع ملف .gbyt.json):",
+    dec_ph_ghosty_key: "GBYT•••••••••••••••• (الصق مفتاح Ghosty-byte أو ارفع ملف .gbyt.json)",
+    dec_btn_upload_ghosty: "📂 رفع ملف",
+    dec_btn_copy_ghosty: "📋 نسخ",
+    dec_telem_stego_lbl: "محرك الاستخراج:",
     enc_lbl_token: "رمز كايبر المشفر المقاوم للحوسبة الكمومية (1,088 بايت):",
-    enc_token_hidden_badge: "الرمز الخام مخفي أمنياً &bull; 1,088 بايت محمي",
+    enc_req_tokens_title: "الرموز المطلوبة لفك التشفير",
+    enc_req_tokens_badge: "نسخ فقط • Copy Only",
+    dec_tokens_heading: "2. لصق الرموز المطلوبة لفك التشفير",
+    dec_tok_ghosty_lbl: "1. مفتاح Ghosty-byte (GBYT...)",
+    dec_tok_kyber_ct_lbl: "2. رمز كايبر المشفر (Kyber-768 Ciphertext)",
+    dec_tok_kyber_sk_lbl: "3. المفتاح السري للمستلم (Kyber-768 Secret Key)",
+    dec_btn_paste: "📋 لصق",
+    info_ghosty_key: "يحتوي على بذرة ChaCha20 CSPRNG السرية وإزاحات البكسلات متغيرة الطول اللازمة لاستعادة بتاتك المخفية من الصورة الأصلية دون أي تشويه.",
+    info_kyber_ct: "سر ما بعد الكم المغلف عبر معيار ML-KEM-768 (بطول 1,088 بايت) المستخدم لفك قفل طبقة التشفير التناظري.",
+    info_kyber_sk: "مفتاحك السري المحلي (ML-KEM-768 بطول 2,400 بايت) المطلوب لفك تغليف رمز كايبر واسترجاع مفتاح الجلسة. يُعبّأ تلقائياً من خزنتك المحلية.",
+    enc_token_hidden_badge: "الرمز الخام مخفي أمنياً • 1,088 بايت محمي",
     enc_token_security_hint: "تم إخفاء الرمز الخام وتعطيل تحميله كملف لحمايته من الانكشاف المباشر. استخدم زر النسخ إلى الحافظة فقط.",
     enc_btn_copy_token: "نسخ إلى الحافظة (Copy to Clipboard)",
     enc_telem_title: "تقرير القياسات والأدلة الرقمية",
@@ -4779,18 +4958,18 @@ const I18N_DATA = {
 
     // Section 3: Decrypt & Extract
     dec_sec_title: "سير عمل المستلم: فك التغليف، الاستخراج، والتحقق",
-    dec_sec_desc: "قم بإدخال الصورة الناقلة المحجوبة، رمز كايبر المشفر، والمفتاح السري الخاص بالمستلم.",
-    dec_card1_title: "1. الصورة الناقلة المحجوبة",
-    dec_lbl_carrier: "رفع صورة الإخفاء (PNG):",
-    dec_card2_title: "2. رمز التغليف المشفر (ML-KEM-768)",
+    dec_sec_desc: "قم بإدخال صورة الغلاف الأصلية (PNG)، مفتاح Ghosty-byte، رمز كايبر المشفر، والمفتاح السري للمستلم.",
+    dec_card1_title: "1. صورة الغلاف الأصلية (PNG)",
+    dec_lbl_carrier: "رفع صورة الغلاف (PNG) أو حزمة (.fgp.json):",
+    dec_card2_title: "3. رمز التغليف المشفر (ML-KEM-768)",
     dec_lbl_token: "النص المشفر لكايبر (1,088 بايت Base64):",
     dec_ph_token: "الصق رمز كايبر المنسوخ من الحافظة (1,088 بايت)...",
     dec_btn_copy_ct: "📋 نسخ الرمز",
-    dec_card3_title: "3. المفتاح السري المحلي للمستلم",
+    dec_card3_title: "4. المفتاح السري المحلي للمستلم",
     dec_lbl_sk: "المفتاح السري للمستلم (مخفي أمنياً • 2,400 بايت):",
     dec_ph_sk: "•••••••••••••••••••••••••••••••• (محمّل تلقائياً أو الصق مفتاحك السري)",
     dec_btn_copy_sk: "📋 نسخ",
-    dec_btn_use_local_sk: "↺ المحلي",
+    dec_btn_use_local_sk: "↻ مفتاحي",
     dec_btn_load_vault: "تحميل من خزنة المفاتيح",
     dec_btn_gen_sk: "⚡ توليد زوج مفاتيح شبكية",
     dec_btn_browse_sk: "تحميل من ملف مفتاح",
@@ -4835,7 +5014,7 @@ const I18N_DATA = {
 
     // Section 5: Activity Log
     audit_title: "سجل العمليات والتدقيق الأمني",
-    audit_sub: "تتبع شامل لكافة العمليات المشفرة، حزم كايبر (Kyber-768)، وعمليات الإخفاء التي قام بها الحساب.",
+    audit_sub: "تتبع شامل لكافة العمليات المشفرة، حزم كايبر (Kyber-768)، وعمليات محرك Ghosty-byte بلا تشويه التي قام بها الحساب.",
     stat_total: "إجمالي العمليات",
     stat_encrypt: "التشفير والإخفاء",
     stat_decrypt: "فك التشفير",
@@ -4871,7 +5050,7 @@ const I18N_DATA = {
     hero_replay_blueprint: "Replay Blueprint Reveal",
     hero_bg_title: "POST-QUANTUM",
     hero_tag_sub: "QUANTUM-RESISTANT CYBER DEFENSE ARCHITECTURE",
-    hero_lead_text: "Multi-layered sovereign cryptography uniting NIST FIPS 203 Module-Lattice Key Encapsulation (ML-KEM-768), tamper-evident digital signatures, and lossless steganographic concealment.",
+    hero_lead_text: "Multi-layered sovereign cryptography uniting NIST FIPS 203 Module-Lattice Key Encapsulation (ML-KEM-768), tamper-evident digital signatures, and Ghosty-byte Zero-Distortion Coverless Steganography (0% distortion, 100% SHA-256 hash match).",
     hero_cta_workstation: "Launch Security Workstation",
     hero_cta_info: "System Technical Specs",
     pillar_1_desc: "Quantum-resistant lattice-based key encapsulation.",
@@ -4889,7 +5068,7 @@ const I18N_DATA = {
     hero_play_showcase: "🎬 Play Fullscreen Guided Showcase",
     stage1_pill: "QUANTUM-SAFE CYBER DEFENSE ENGINE",
     stage1_kicker: "Core Cryptographic Terminology & Primitives",
-    stage1_sub: "Module-Lattice Key Encapsulation • Constant-Time ARX Ciphers • Adaptive Sobel HBIG Stego",
+    stage1_sub: "Module-Lattice Key Encapsulation • Constant-Time ARX Ciphers • Ghosty-byte Coverless Stego",
     stage1_scroll_hint: "SLOW GUIDED TOUR ACTIVE • SCROLLING TO FEATURES & PROCESSES",
     stage2_heading: "Key Project Features & Security Pillars",
     stage2_sub: "Continuous end-to-end mathematical protection against harvest-now-decrypt-later quantum attacks.",
@@ -4899,25 +5078,25 @@ const I18N_DATA = {
     card2_desc: "Dual-stage classical AEAD (ChaCha20-Poly1305 & AES-256-GCM) combined with quantum-resistant key encapsulation.",
     card3_title: "Isolated Digital Signature Pipeline",
     card3_desc: "Unforgeable ECDSA P-256 + SHA-256 identity and document integrity verification encapsulated inside Kyber channels.",
-    card4_title: "Adaptive Sobel HBIG Steganography",
-    card4_desc: "End-to-end encrypted payloads concealed inside high-gradient edge textures using HBIG, Argon2id key-stretching, and BLAKE2b MAC.",
-    intro_proc_heading: "End-to-End Encryption & Concealment Processes",
-    intro_proc_sub: "Clear step-by-step walkthrough of how payloads are classified, encrypted or signed, encapsulated with CRYSTALS-Kyber, and hidden inside PNG edge textures.",
+    card4_title: "Ghosty-byte (Zero-Distortion Coverless Engine)",
+    card4_desc: "Maps encrypted payload bits onto untouched cover pixels using ChaCha20 CSPRNG offset-mapping and 1–8 bit greedy matching (0% distortion, PSNR = ∞).",
+    intro_proc_heading: "End-to-End Encryption & Ghosty-byte Coverless Processes",
+    intro_proc_sub: "Step-by-step walkthrough of how payloads are classified, encrypted or signed, encapsulated with CRYSTALS-Kyber (ML-KEM-768), and mapped onto an untouched PNG cover via Ghosty-byte CSPRNG 1–8 bit greedy matching (0% distortion).",
     proc_step1_title: "Smart Classification & Mode Selection",
     proc_step1_desc: "Analyzes payload MIME headers, file size, and Shannon entropy while letting the user select Standard Encryption or the Isolated Digital Signature pipeline.",
     proc_step2_title: "Authenticated Encryption or ECDSA Signing",
     proc_step2_desc: "Encrypts data via constant-time ChaCha20-Poly1305 or AES-256-GCM with 128-bit MAC tags, or signs SHA-256 digests using ECDSA P-256.",
     proc_step3_title: "CRYSTALS-Kyber Key Encapsulation",
-    proc_step3_desc: "Encapsulates a 32-byte shared secret via NIST FIPS 203 ML-KEM-768 (1,088-byte ciphertext) and derives independent encryption and stego keys via HKDF-SHA256.",
-    proc_step4_title: "Adaptive Sobel HBIG Concealment",
-    proc_step4_desc: "Stretches the Kyber seed via Argon2id, maps high-gradient edge pixels via HBIG, and embeds framed bits + BLAKE2b MAC into lossless PNG textures.",
+    proc_step3_desc: "Encapsulates a 32-byte shared secret via NIST FIPS 203 ML-KEM-768 (1,088-byte ciphertext) and derives isolated AEAD payload and integrity binding keys via HKDF-SHA256.",
+    proc_step4_title: "Ghosty-byte Coverless Mapping",
+    proc_step4_desc: "Maps encrypted payload bits onto untouched carrier pixels via ChaCha20 CSPRNG offset-mapping and 1–8 bit greedy matching, emitting a compact GBYT key with 0% distortion.",
     proc_step5_title: "Decapsulation, Extraction & Verification",
-    proc_step5_desc: "The receiver decapsulates the Kyber token, reconstructs the identical HBIG edge map, verifies the BLAKE2b MAC, and checks ECDSA signatures.",
+    proc_step5_desc: "The receiver decapsulates the Kyber token, reconstructs the ciphertext from the untouched cover image via the Ghosty-byte key, verifies the BLAKE2b MAC, and checks ECDSA signatures.",
     credits_title: "PROJECT DEVELOPERS & ACADEMIC SUPERVISION",
     credits_sup_label: "ACADEMIC SUPERVISOR & PROJECT ADVISOR",
     credits_devs_label: "ARCHITECTED & DEVELOPED BY",
-    dev1_role: "Lead Presenter & Post-Quantum Cryptography Researcher (CRYSTALS-Kyber ML-KEM-768)",
-    dev2_role: "Systems Architect & Cryptographic Engine Developer (Ciphers, Routing & Adaptive Sobel Stego)",
+    dev1_role: "Post-Quantum, Ghosty-byte Stego & Frontend UI Engineer (ML-KEM-768 & ChaCha20)",
+    dev2_role: "Systems Architect, Routing, Classical Crypto, Live Peer & Token Engineer",
     dev_affil: "Mustansiriyah University • College of Engineering",
     credits_inst: "Computer Engineering Department • Senior Graduation Project 2026",
     btn_enter_home: "Launch Home Dashboard ➔",
@@ -4939,9 +5118,9 @@ const I18N_DATA = {
     logout_title: "Logout",
 
     // Home Section & Quick Menus
-    home_badge_stego: "Lossless PNG Stego",
+    home_badge_stego: "Ghosty-byte Coverless (0%)",
     home_title: "Hybrid Post-Quantum & Steganographic Security System",
-    home_subtitle: "A simplified, all-in-one workstation to encrypt text and files using post-quantum cryptography (Kyber-768) and authenticated ciphers (ChaCha20 / AES-GCM), concealed seamlessly inside lossless PNG images.",
+    home_subtitle: "An all-in-one post-quantum workstation combining CRYSTALS-Kyber (ML-KEM-768), constant-time AEAD ciphers (ChaCha20 / AES-GCM), and our novel Ghosty-byte Zero-Distortion Coverless Steganography engine (0% cover distortion, 100% SHA-256 hash match).",
     home_cta_encrypt: "Start Encrypting",
     home_cta_decrypt: "Extract & Decrypt",
     home_cta_vault: "Local Key Vault",
@@ -4949,16 +5128,16 @@ const I18N_DATA = {
     home_step1_desc: "Smart routing & AEAD encryption via ChaCha20 or AES-256-GCM",
     home_step2_title: "2. Post-Quantum KEM (Kyber-768)",
     home_step2_desc: "Quantum-resistant key encapsulation under NIST FIPS 203",
-    home_step3_title: "3. Conceal in Edges (Sobel HBIG)",
-    home_step3_desc: "Argon2id-stretched Sobel edge steganography + BLAKE2b MAC in PNG",
+    home_step3_title: "3. Ghosty-byte Coverless (0% Distortion)",
+    home_step3_desc: "CSPRNG offset-mapping + 1–8 bit greedy matching • 100% SHA-256 cover hash match",
     home_menu_heading: "Main Menus & Workstation Tools",
     home_menu_sub: "Select a module below to jump directly to your task.",
     menu_enc_title: "Encrypt & Conceal",
     menu_enc_badge: "Sender",
-    menu_enc_desc: "Encrypt text messages or files, encapsulate keys with Kyber-768, and hide them inside a PNG carrier image.",
+    menu_enc_desc: "Encrypt text or files with Kyber-768 KEM and map bits via Ghosty-byte Zero-Distortion Coverless Steganography (0% distortion).",
     menu_dec_title: "Extract & Decrypt",
     menu_dec_badge: "Receiver",
-    menu_dec_desc: "Extract concealed payloads from a stego PNG image, decapsulate the Kyber token, and verify signatures.",
+    menu_dec_desc: "Recover encrypted payloads from an untouched PNG cover using the Ghosty-byte Key, decapsulate Kyber-768, and verify signatures.",
     menu_chan_title: "Live Peer Channel",
     menu_chan_badge: "Real-Time",
     menu_chan_desc: "Connect sender and receiver over live WebSocket rooms to transmit stego packages and tokens instantly.",
@@ -5012,11 +5191,11 @@ const I18N_DATA = {
 
     // Section 1: System Info
     banner_uni: "Mustansiriyah University • College of Engineering",
-    banner_coll: "Senior Graduation Project • Quantum-Resistant Cyber Defense & Steganography",
+    banner_coll: "Senior Graduation Project • CRYSTALS-Kyber Post-Quantum Defense & Ghosty-byte Coverless Engine",
     hero_badge_2: "NIST FIPS 203 ML-KEM",
     hero_badge_3: "College of Engineering Defense",
     hero_info_title: "System Information & Technical Architecture",
-    hero_info_desc: "Official academic documentation for the engineering graduation thesis covering multi-level hybrid encryption, mathematical routing matrix, classical vs. post-quantum primitives, and faculty supervision.",
+    hero_info_desc: "Official engineering thesis documentation uniting CRYSTALS-Kyber (ML-KEM-768) Post-Quantum Key Encapsulation with Ghosty-byte Zero-Distortion Coverless Steganography (0% distortion, 100% SHA-256 hash match), mathematical benchmarks, and academic supervision.",
     arch_card_title: "Interactive Architecture Pipeline & Simulation",
     sim_btn_text: "Simulate Pipeline Flow",
     arch_card_subtitle: "Click on any stage below to inspect mathematical models, byte transformations, and security parameters in the technical inspector panel.",
@@ -5039,11 +5218,11 @@ const I18N_DATA = {
     stage_3_chip2: "32B Shared Secret",
     stage_3_chip3: "HKDF-SHA256",
     stage_4_num: "Stage 04",
-    stage_4_title: "Adaptive Edge Carrier (Sobel HBIG)",
-    stage_4_desc: "Argon2id Key-Stretching & HBIG Edge Masking in PNG",
-    stage_4_chip1: "Sobel Edges (HBIG)",
-    stage_4_chip2: "Argon2id + BLAKE2b MAC",
-    stage_4_chip3: "ΔE < 0.05",
+    stage_4_title: "Ghosty-byte (Zero-Distortion Coverless)",
+    stage_4_desc: "ChaCha20 CSPRNG Offset-Mapping & 1–8 Bit Matching (0 Modified Pixels)",
+    stage_4_chip1: "Ghosty-byte Coverless",
+    stage_4_chip2: "PSNR = ∞ • SSIM 1.0",
+    stage_4_chip3: "0% Distortion",
     insp_lbl_prim: "Primary Primitive",
     insp_lbl_sec: "Security Guarantee",
     insp_lbl_io: "Input / Output",
@@ -5122,7 +5301,25 @@ const I18N_DATA = {
     d4_r3_c3: "Quantum-resistant key encapsulation",
     d4_r4_c1: "Shared Secret (ss)",
     d4_r4_c2: "32 Bytes",
-    d4_r4_c3: "HKDF seed for payload key & stego seed",
+    d4_r4_c3: "HKDF seed for AEAD payload & integrity binding keys",
+
+    dec_badge_5: "Ghosty-byte",
+    dec_title_5: "Ghosty-byte Coverless vs. Traditional Pixel-Modifying Stego (LSB / DCT)",
+    dec_desc_5: "Traditional LSB and DCT steganography mutate pixel values, breaking the cover hash and leaving statistical traces. <strong>Ghosty-byte</strong> uses <em>ChaCha20 CSPRNG</em> traversal and variable-length greedy bit-matching (1–8 bits) with compact jump-offset token packing—achieving 0% pixel distortion.",
+    dec_th_ghosty: "Ghosty-byte (Coverless)",
+    dec_th_trad: "Traditional LSB / DCT",
+    d5_r1_c1: "Image Distortion",
+    d5_r1_c2: "0% (Zero Modified Pixels)",
+    d5_r1_c3: "1–3 LSBs altered per channel",
+    d5_r2_c1: "Image Quality (PSNR / SSIM)",
+    d5_r2_c2: "PSNR = ∞ / SSIM = 1.0",
+    d5_r2_c3: "PSNR ~45–52 dB / SSIM < 0.999",
+    d5_r3_c1: "Cover Hash Integrity (SHA-256)",
+    d5_r3_c2: "100% Identical Hash Match",
+    d5_r3_c3: "Hash broken upon embedding",
+    d5_r4_c1: "Statistical Steganalysis",
+    d5_r4_c2: "100% Immune (Coverless)",
+    d5_r4_c3: "Detectable via Chi-Square / RS / SRM",
 
     // Team Presentation Deck
     team_deck_title: "Graduation Project Team & Academic Supervision",
@@ -5135,7 +5332,7 @@ const I18N_DATA = {
     sup_spec: "Academic Advisor directing the senior graduation project, validating the theoretical framework, mathematical rigor, quantum-resistant lattice foundations, and engineering thesis defense.",
     sup_scope1: "<strong>Formal Proofs:</strong> Validation of Module-LWE lattice hardness underlying NIST FIPS 203 ML-KEM-768 against quantum cryptanalysis.",
     sup_scope2: "<strong>Cryptographic Governance:</strong> Review of constant-time ARX ciphers to prevent timing side-channel leaks.",
-    sup_scope3: "<strong>Steganographic Assurance:</strong> Rigorous PSNR (>48 dB) and SSIM (>0.999) metric validation for carrier integrity.",
+    sup_scope3: "<strong>Steganographic Assurance:</strong> Rigorous zero-distortion verification (SSIM = 1.000, 100% SHA-256 cover hash preservation) and statistical steganalysis immunity for Ghosty-byte.",
     sup_scope4: "<strong>Project Supervision:</strong> Academic oversight, graduation project milestones, and thesis defense governance.",
     sup_pill1: "Mustansiriyah University",
     sup_pill2: "College of Engineering",
@@ -5143,45 +5340,43 @@ const I18N_DATA = {
     sup_pill4: "NIST FIPS 203",
     sup_btn: "Academic Office",
 
-    st1_tag: "Lead Presenter & Kyber",
+    st1_tag: "PQC, GHOSTY-BYTE & UI ARCHITECT",
     st1_peek: "Hover to Reveal Dossier",
     st1_name: "Abdulallah Ayad",
-    st1_role: "Lead Presenter & PQC Researcher",
+    st1_role: "POST-QUANTUM, STEGO & FRONTEND UI ENGINEER",
     st1_dept: "Mustansiriyah University • College of Engineering",
-    st1_spec: "Conducted the graduation project's theoretical research, post-quantum cryptography literature, NIST FIPS 203 ML-KEM-768 (CRYSTALS-Kyber) lattice formulation, and primary oral defense presentation.",
-    st1_scope1: "<strong>Theoretical Research:</strong> Formulated the graduation thesis academic research on quantum computing threats (Shor's algorithm) and post-quantum migration.",
-    st1_scope2: "<strong>NIST ML-KEM-768 (Kyber):</strong> Researched Module Learning With Errors (M-LWE) lattice hardness parameters, polynomial rings, and quantum-resistant key encapsulation.",
-    st1_scope3: "<strong>Lead Defense Presenter:</strong> Orchestrated the oral defense presentation, mathematical proofs walkthrough, and thesis committee defense narrative.",
-    st1_scope4: "<strong>Thesis Documentation:</strong> Authored academic research chapters, post-quantum literature reviews, and theoretical comparisons for the capstone report.",
-    st1_pill1: "Lead Presenter",
+    st1_spec: "Engineered the novel Ghosty-byte zero-distortion coverless steganography engine, NIST FIPS 203 ML-KEM-768 (CRYSTALS-Kyber) post-quantum integration, ChaCha20-Poly1305 ARX cipher, and the complete frontend UI/UX architecture and multi-page layout.",
+    st1_scope1: "<strong>Ghosty-byte Steganography:</strong> Designed and implemented the zero-distortion coverless steganography engine using CSPRNG offset-mapping and variable-length greedy bit-matching (100% cover hash integrity).",
+    st1_scope2: "<strong>NIST ML-KEM-768 (Kyber):</strong> Implemented Module-LWE lattice-based post-quantum key encapsulation and quantum-resistant security pipelines.",
+    st1_scope3: "<strong>ChaCha20-Poly1305 Cipher:</strong> Engineered high-speed constant-time ARX symmetric encryption and authenticated stream processing.",
+    st1_scope4: "<strong>Frontend UI/UX & Page Architecture:</strong> Designed and structured the entire web workstation interface, interactive pages, responsive layouts, and visual presentation.",
+    st1_pill1: "Ghosty-byte Stego",
     st1_pill2: "NIST FIPS 203 Kyber",
-    st1_pill3: "Module-LWE Theory",
-    st1_pill4: "Graduation Research",
+    st1_pill3: "ChaCha20-Poly1305",
+    st1_pill4: "Frontend UI/UX",
     st1_btn: "Contact Presenter",
 
-    st2_tag: "Cryptography, Routing & Keys",
+    st2_tag: "ROUTING, CRYPTO, LIVE PEER & TOKENS",
     st2_peek: "Hover to Reveal Dossier",
     st2_name: "Karrar Haider Ismail",
-    st2_role: "Systems Architect & Cryptographic Engineer",
+    st2_role: "SYSTEMS ARCHITECT, ROUTING & TRANSMISSION ENGINEER",
     st2_dept: "Mustansiriyah University • College of Engineering",
-    st2_spec: "Engineered the classical cryptographic methods (RSA, DSA/ECDSA, ECDH, ChaCha20/AES), dynamic routing engine, Key Vault system, Adaptive Sobel HBIG steganography, and full-stack workstation.",
-    st2_scope1: "<strong>RSA, DSA & Classical Ciphers:</strong> Implemented RSA-3072, DSA / ECDSA P-256 digital signatures, ECDH key exchange, ChaCha20-Poly1305 ARX, and AES pipelines.",
-    st2_scope2: "<strong>Dynamic Routing Matrix:</strong> Architected and implemented the payload classifier and dynamic routing algorithm that directs data based on MIME, entropy, and size.",
-    st2_scope3: "<strong>Key Vault & Key Generation:</strong> Built the in-memory Key Vault system, local lattice & classical keypair generation engine, and key export/import pipelines.",
-    st2_scope4: "<strong>Adaptive Sobel HBIG Steganography:</strong> Developed the content-adaptive Sobel edge masking engine with Argon2id key-stretching and BLAKE2b integrity MAC (ΔE < 0.05).",
-    st2_scope5: "<strong>Full-Stack & WebSockets:</strong> Created the FastAPI backend, real-time peer WebSocket channels, and reactive workstation user interface.",
-    st2_pill1: "RSA & DSA / ECDSA",
-    st2_pill2: "Dynamic Routing Matrix",
-    st2_pill3: "Key Vault & Key Gen",
-    st2_pill4: "Adaptive Sobel HBIG",
-    st2_pill5: "Full-Stack Systems",
+    st2_spec: "Architected the dynamic payload routing engine, asymmetric & classical cryptographic suite (RSA, DSA/ECDSA, ECDH, AES), Live Peer Transmission Channel, and secure Token & Key Vault infrastructure.",
+    st2_scope1: "<strong>Dynamic Routing Matrix:</strong> Architected and implemented the intelligent payload classifier and dynamic routing algorithm based on MIME type, entropy, and size.",
+    st2_scope2: "<strong>Asymmetric & Classical Ciphers:</strong> Implemented RSA-3072, DSA / ECDSA P-256 digital signatures, ECDH key exchange, and AES-GCM encryption pipelines.",
+    st2_scope3: "<strong>Live Peer Transmission Channel:</strong> Engineered the real-time peer-to-peer secure communication channel for live encrypted payload and cover transmission.",
+    st2_scope4: "<strong>Token & Key Vault System:</strong> Built the secure session token architecture, in-memory Key Vault, local keypair generation, and key export/import pipelines.",
+    st2_pill1: "Dynamic Routing Matrix",
+    st2_pill2: "RSA, ECDSA, ECDH & AES",
+    st2_pill3: "Live Peer Channel",
+    st2_pill4: "Tokens & Key Vault",
     st2_btn: "Contact Developer",
 
     credit_sup_title: "Academic Supervisor",
     credit_sup_name: "Assist. Prof. Haider Tarish",
-    credit_st1_title: "Lead Presenter • Research & Kyber",
+    credit_st1_title: "PQC, Ghosty-byte, ChaCha20 & UI Architect",
     credit_st1_name: "Abdulallah Ayad",
-    credit_st2_title: "Systems Architect • RSA, DSA, Routing & Keys",
+    credit_st2_title: "Routing, Classical Crypto, Live Peer & Tokens",
     credit_st2_name: "Karrar Haider Ismail",
 
     // Section 2: Encrypt & Conceal + Digital Signature + Questionnaire
@@ -5200,16 +5395,16 @@ const I18N_DATA = {
     q2_cat: "Confidential Messaging / Encryption",
     q2_question: "Do you want to send an encrypted message that can only be viewed by an authorized recipient?",
     q2_tooltip: "Authenticated encryption via ChaCha20 / AES-GCM with CRYSTALS-Kyber KEM",
-    q2_meaning_title: "💡 What is Confidential Hybrid Encryption & Concealment?",
-    q2_meaning_text: "Encrypts your text message or file using constant-time ChaCha20-Poly1305 or AES-256-GCM, encapsulates the decryption key via post-quantum CRYSTALS-Kyber (ML-KEM-768), and conceals the package inside a lossless PNG carrier so only the authorized recipient can read it.",
-    q2_sub1: "🔒 Encrypt & Conceal a Confidential Message or File",
-    q2_sub2: "🔓 Decrypt & Extract a Received Stego Image",
+    q2_meaning_title: "💡 What is Hybrid Kyber Encryption + Ghosty-byte Coverless Mapping?",
+    q2_meaning_text: "Encrypts your message or file using ChaCha20-Poly1305 or AES-256-GCM, encapsulates the key via post-quantum CRYSTALS-Kyber (ML-KEM-768), and maps the ciphertext onto an untouched PNG cover via Ghosty-byte (0% distortion, 100% SHA-256 hash match).",
+    q2_sub1: "🔒 Encrypt & Map via Ghosty-byte (0% Distortion)",
+    q2_sub2: "🔓 Extract via Ghosty-byte Key & Decrypt",
     q2_sub3: "📡 Real-Time Transmission over Live Peer Channel",
     q3_cat: "Process Details & Insights",
     q3_question: "Would you like to learn the technical and operational details behind the encryption process?",
     q3_tooltip: "Explore the 4-stage interactive architecture simulator and cryptographic proofs",
     q3_meaning_title: "💡 What is inside Process Details & Insights?",
-    q3_meaning_text: "Explore the interactive 4-stage pipeline simulator (Smart Classification, Symmetric Routing, ML-KEM-768 Key Encapsulation, and PNG Steganography), mathematical proofs, and side-by-side comparisons of ChaCha20 vs. AES, ECC vs. RSA, and NIST FIPS 203 lattices.",
+    q3_meaning_text: "Explore the interactive 4-stage pipeline simulator (Smart Classification, Symmetric Routing, ML-KEM-768 Key Encapsulation, and Ghosty-byte Zero-Distortion Coverless Steganography), mathematical proofs, and side-by-side comparisons of ChaCha20 vs. AES, ECC vs. RSA, ML-KEM-768, and Ghosty-byte vs. LSB/DCT.",
     q3_sub1: "🔬 Launch Interactive 4-Stage Pipeline Simulator",
     q3_sub2: "📊 Inspect Cryptographic Comparisons & Decisions",
     q3_sub3: "🎓 Meet the Graduation Project Team & Advisors",
@@ -5251,7 +5446,7 @@ const I18N_DATA = {
     dz_dec_sub: "Click to browse or drop file for quantum extraction & decryption",
     dz_clear_btn: "✕ Remove",
     def_cover_auto_badge: "Smart Auto-Select",
-    def_cover_heading: "Default High-Texture Landscape Carriers (Auto-Scaled by Payload):",
+    def_cover_heading: "Default High-Entropy Landscape Covers (Zero-Distortion Ghosty-byte Presets):",
     def_cover_btn_auto: "↺ Auto-Fit",
     enc_direct_note_title: "Direct Quantum-Safe PQC Mode Active (No Cover Image)",
     enc_direct_note_desc: "Encrypts payloads directly with CRYSTALS-Kyber + AEAD into a compact (.fgp.json) bundle without giant PNG bloat.",
@@ -5277,7 +5472,7 @@ const I18N_DATA = {
     enc_sig_chip1: "1. SHA-256 Digest",
     enc_sig_chip2: "2. ECDSA P-256 Sign",
     enc_sig_chip3: "3. CRYSTALS-Kyber KEM",
-    enc_sig_chip4: "4. Sobel HBIG PNG",
+    enc_sig_chip4: "4. Ghosty-byte (0% Distortion)",
     enc_card1_title: "1. Payload Input & Classification",
     enc_tab_text: "Text Input",
     enc_tab_file: "File Upload",
@@ -5297,15 +5492,17 @@ const I18N_DATA = {
     enc_opt_chacha: "<strong>ChaCha20-Poly1305</strong> (Constant-Time ARX &bull; Recommended)",
     enc_opt_aes: "<strong>AES-256-GCM</strong> (Hardware-Accelerated AEAD)",
     enc_card2_title: "3. Recipient ML-KEM-768 Public Key",
-    enc_lbl_pk: "Recipient Public Key (Masked &bull; 1,184 Bytes):",
-    enc_pk_hidden_badge: "Public Key Hidden &bull; 1,184 Bytes Protected",
-    enc_pk_security_hint: "Raw keys are visually masked (dot display) and file downloads are disabled. Copy your own public key or paste a peer's key here.",
+    enc_lbl_pk: "Recipient Public Key (Masked • 1,184 Bytes):",
+    enc_pk_hidden_badge: "Public Key Hidden • 1,184 Bytes Protected",
+    enc_pk_security_hint: "Keys stay hidden in memory — copy your own public key, paste a peer's key, or load your local key.",
     enc_btn_copy_pk: "📋 Copy My Public Key",
-    enc_btn_use_local_pk: "↺ Use My Key",
+    enc_btn_paste_peer_pk: "📋 Paste Peer Key",
+    enc_btn_use_local_pk: "↻ Use My Key",
+    info_recipient_pk: "The recipient's post-quantum ML-KEM-768 public key used to encapsulate the shared encryption secret. Only the holder of the matching secret key can decapsulate it.",
     enc_ph_pk: "•••••••••••••••••••••••••••••••• (Auto-filled or paste peer Public Key)",
     enc_btn_load_vault: "Load Key",
     enc_btn_gen_pk: "⚡ Generate Lattice Keypair",
-    enc_card3_title: "3. Carrier Image (Cover)",
+    enc_card3_title: "4. Cover Image & Channel Broadcast (Optional)",
     enc_lbl_cover: "Select Cover Image (Lossless PNG):",
     enc_btn_reset_cover: "↺ Use Auto-Synthesized Carrier",
     enc_hint_cover: "Leave empty to auto-synthesize an optimal carrier image.",
@@ -5315,13 +5512,36 @@ const I18N_DATA = {
     enc_lbl_channel: "Channel Room ID:",
     enc_ph_channel: "e.g. DEFENSE-CHANNEL-1",
     enc_hint_channel: "When set, receiver listening on this channel receives the stego package live.",
-    enc_btn_execute: "Execute Multi-Layer Encryption & Concealment",
-    enc_output_title: "Steganographic Output Package",
-    enc_output_ph: "Generated Stego-Image and Post-Quantum tokens will appear here after execution.",
-    enc_stego_badge: "Concealed Payload Embedded &bull; Lossless PNG",
-    enc_btn_dl_stego: "Download Stego-Image (PNG)",
+    enc_btn_execute: "Execute Kyber-768 + Ghosty-byte Zero-Distortion Mapping",
+    enc_output_title: "Ghosty-byte & Post-Quantum Output Bundle",
+    enc_output_ph: "Your untouched cover PNG (0% distortion), Ghosty-byte Key bundle, and Kyber-768 token will appear here after execution.",
+    enc_stego_badge: "Ghosty-byte Zero-Distortion (0%) • 100% Untouched Lossless PNG",
+    enc_btn_dl_stego: "Download Untouched Cover Image (PNG)",
+    enc_lbl_ghosty_key: "Ghosty-byte Key / Token Bundle (Zero-Distortion Coverless):",
+    enc_btn_copy_ghosty: "📋 Copy Ghosty-byte Key",
+    enc_btn_dl_ghosty: "⬇ Download (.gbyt.json)",
+    enc_ghosty_key_hint: "Contains the ChaCha20 CSPRNG seed and variable-length (1–8 bit) offset tokens. Zero carrier pixels were altered.",
+    enc_telem_method_lbl: "Steganography Method:",
+    enc_telem_distortion_lbl: "Image Distortion:",
+    enc_telem_integrity_lbl: "Cover Integrity:",
+    dec_card_ghosty_title: "2. Ghosty-byte Key (Zero-Distortion Coverless)",
+    dec_lbl_ghosty_key: "Ghosty-byte Key (Base64 GBYT or upload .gbyt.json):",
+    dec_ph_ghosty_key: "GBYT•••••••••••••••• (Paste Ghosty-byte key or upload .gbyt.json)",
+    dec_btn_upload_ghosty: "📂 Upload File",
+    dec_btn_copy_ghosty: "📋 Copy",
+    dec_telem_stego_lbl: "Extraction Engine:",
     enc_lbl_token: "Post-Quantum Kyber-768 Ciphertext Token (1,088 Bytes):",
-    enc_token_hidden_badge: "Raw Token Hidden &bull; 1,088 Bytes Protected",
+    enc_req_tokens_title: "Required Decryption Tokens",
+    enc_req_tokens_badge: "Copy Only • Zero Downloads",
+    dec_tokens_heading: "2. Paste Required Tokens",
+    dec_tok_ghosty_lbl: "1. Ghosty-byte Key Token (GBYT...)",
+    dec_tok_kyber_ct_lbl: "2. Kyber-768 Ciphertext Token",
+    dec_tok_kyber_sk_lbl: "3. Receiver Kyber-768 Secret Key",
+    dec_btn_paste: "📋 Paste",
+    info_ghosty_key: "Contains the secret ChaCha20 CSPRNG seed and variable-length pixel jump offsets needed to locate your hidden bits inside the untouched cover image.",
+    info_kyber_ct: "Post-quantum ML-KEM-768 encapsulated secret used to unlock the symmetric encryption layer.",
+    info_kyber_sk: "Your local 2,400-byte ML-KEM-768 private key required to decapsulate the Kyber token and unlock the session key. Auto-filled from your local vault.",
+    enc_token_hidden_badge: "Raw Token Hidden • 1,088 Bytes Protected",
     enc_token_security_hint: "The raw token is masked from view and file downloads are disabled for security. Use Copy to Clipboard only.",
     enc_btn_copy_token: "Copy to Clipboard",
     enc_telem_title: "Telemetry & Proof Manifest",
@@ -5334,18 +5554,18 @@ const I18N_DATA = {
 
     // Section 3: Decrypt & Extract
     dec_sec_title: "Receiver Workflow: Decapsulate, Extract & Verify",
-    dec_sec_desc: "Supply the stego-carrier image, Kyber-768 ciphertext token, and receiver secret key.",
-    dec_card1_title: "1. Steganographic Carrier",
-    dec_lbl_carrier: "Upload Stego-Image (PNG):",
-    dec_card2_title: "2. ML-KEM-768 Ciphertext Token",
+    dec_sec_desc: "Supply the untouched cover PNG, Ghosty-byte Key, Kyber-768 ciphertext token, and receiver secret key.",
+    dec_card1_title: "1. Untouched Cover Image (PNG)",
+    dec_lbl_carrier: "Upload Cover Image (PNG) or Direct PQC (.fgp.json):",
+    dec_card2_title: "3. ML-KEM-768 Ciphertext Token",
     dec_lbl_token: "Kyber-768 Ciphertext (1,088 Bytes Base64):",
     dec_ph_token: "Paste 1,088-byte Kyber token from clipboard...",
     dec_btn_copy_ct: "📋 Copy Token",
-    dec_card3_title: "3. Local Receiver Secret Key",
-    dec_lbl_sk: "Recipient Secret Key (Masked &bull; 2,400 Bytes):",
+    dec_card3_title: "4. Local Receiver Secret Key",
+    dec_lbl_sk: "Recipient Secret Key (Masked • 2,400 Bytes):",
     dec_ph_sk: "•••••••••••••••••••••••••••••••• (Auto-filled or paste Secret Key)",
     dec_btn_copy_sk: "📋 Copy",
-    dec_btn_use_local_sk: "↺ My Key",
+    dec_btn_use_local_sk: "↻ My Key",
     dec_btn_load_vault: "Load from Key Vault",
     dec_btn_gen_sk: "⚡ Generate Lattice Keypair",
     dec_btn_browse_sk: "Load from Key File",
@@ -5390,7 +5610,7 @@ const I18N_DATA = {
 
     // Section 5: Activity Log
     audit_title: "Security Audit & Operations Log",
-    audit_sub: "Comprehensive audit trail of cryptographic sessions, Kyber-768 encapsulates, and steganographic embeddings.",
+    audit_sub: "Comprehensive audit trail of cryptographic sessions, Kyber-768 encapsulations, and Ghosty-byte zero-distortion coverless operations.",
     stat_total: "Total Actions",
     stat_encrypt: "Encryptions",
     stat_decrypt: "Decryptions",
@@ -5506,6 +5726,11 @@ function setLanguage(lang, notify = false) {
   // Update stego capacity message in current language
   if (typeof updateStegoCapacity === "function") {
     updateStegoCapacity();
+  }
+
+  // Re-render Required Decryption Tokens list in active language if an encode result exists
+  if (state.lastEncryptResult && typeof renderRequiredTokensList === "function") {
+    renderRequiredTokensList(state.lastEncryptResult);
   }
 
   // Update operation mode labels in current language

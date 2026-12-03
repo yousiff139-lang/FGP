@@ -1,12 +1,13 @@
 """
 Unit Tests for System Upgrade:
 - Argon2id Password Hashing & Verification
-- Content-Adaptive Sobel Edge Steganography
+- Ghosty-byte Zero-Distortion Coverless Steganography
 - Modular Standalone DSA Pipeline
 - Direct PQC Pipeline
 - Financial Sensitivity & ChaCha20 Auto-Enforcement
 """
 
+import hashlib
 import os
 import io
 import json
@@ -38,8 +39,8 @@ def test_argon2id_kdf_raw_derivation():
     assert kdf == kdf2
 
 
-def test_content_adaptive_edge_stego_roundtrip():
-    # Generate cover with gradient texture
+def test_ghosty_byte_zero_distortion_roundtrip():
+    # Generate cover with healthy bit entropy
     w, h = 150, 150
     arr = np.zeros((h, w, 3), dtype=np.uint8)
     for y in range(h):
@@ -50,13 +51,16 @@ def test_content_adaptive_edge_stego_roundtrip():
     Image.fromarray(arr).save(buf, format="PNG")
     cover_bytes = buf.getvalue()
 
-    payload = b"Quantum-Safe Hybrid Security: Content-Adaptive Sobel Edge Stego with Argon2id MAC."
-    seed = os.urandom(32)
-
-    stego_png = StegoEngine.embed(cover_bytes, payload, seed)
+    payload = b"Quantum-Safe Hybrid Security: Ghosty-byte Zero-Distortion Coverless Engine."
+    res = StegoEngine.embed_ghosty_byte(cover_bytes, payload)
+    stego_png = res["stego_image_bytes"]
     assert len(stego_png) > 0
+    assert hashlib.sha256(cover_bytes).hexdigest() == hashlib.sha256(stego_png).hexdigest()
+    assert res["metrics"]["distortion_pct"] == 0.0
+    assert res["metrics"]["psnr"] == "Infinity"
+    assert res["metrics"]["ssim"] == 1.0
 
-    extracted = StegoEngine.extract(stego_png, seed)
+    extracted = StegoEngine.extract_ghosty_byte(stego_png, res["ghosty_key_b64"])
     assert extracted == payload
 
 

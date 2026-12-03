@@ -1,23 +1,25 @@
 """
-Unified Hybrid Cryptographic & Steganographic Pipeline
+Unified Hybrid Cryptographic & Ghosty-byte Coverless Steganographic Pipeline
 
 Orchestrates:
 1. Input Classification
 2. Post-Quantum Key Encapsulation (ML-KEM-768 Kyber)
 3. Cryptographic Execution (ChaCha20-Poly1305 / AES-256-GCM / ECDH / ECDSA)
-4. Steganographic Embedding (LSB with Kyber-derived Seed)
-5. Decryption & Verification (Reverse extraction)
+4. Zero-Distortion Coverless Mapping (Ghosty-byte: CSPRNG Offset-Mapping + 1-8 Bit Greedy Matching)
+5. Decryption & Verification (Reverse coverless extraction + Kyber decapsulation)
 """
 
-import json
 import base64
-import math
+import hashlib
+import json
+from typing import Optional, Union
+
 from app.classifier import classify_input
 from app.crypto_engine import (
-    SymmetricEngine,
     ECDHEngine,
     ECDSAEngine,
-    derive_subkeys_from_kyber
+    SymmetricEngine,
+    derive_subkeys_from_kyber,
 )
 from app.kyber_pqc import KyberEngine
 from app.stego_engine import StegoEngine
@@ -30,7 +32,7 @@ class SecurityPipeline:
         cover_image_bytes: bytes = None
     ) -> tuple[bytes, dict]:
         if cover_image_bytes:
-            return cover_image_bytes, {"source": "custom_upload"}
+            return cover_image_bytes, {"source": "custom_upload", "distortion_pct": 0.0}
         return StegoEngine.select_default_landscape_cover(len(package_bytes))
 
     @staticmethod
@@ -53,14 +55,14 @@ class SecurityPipeline:
     ) -> dict:
         """
         Complete Sender Workflow (supports both Standard Encryption & Isolated Digital Signature):
-          - If operation_mode == "signature": routes to the isolated Digital Signature pipeline
-            (SecurityPipeline.sign_and_conceal) with CRYSTALS-Kyber key encapsulation.
+          - If operation_mode == "signature": routes to SecurityPipeline.sign_and_conceal
+            with CRYSTALS-Kyber key encapsulation + Ghosty-byte coverless mapping.
           - Otherwise ("encryption"):
             1. Classify data
             2. Kyber-768 encapsulate -> shared secret + kyber ciphertext
             3. Derive subkeys (payload_key, stego_seed, integrity_key) from shared secret
             4. Execute cryptographic operations based on type
-            5. Embed into cover image using stego_seed
+            5. Map encrypted package onto untouched cover image via Ghosty-byte (Zero-Distortion)
         """
         if (operation_mode or "").lower() == "signature":
             return SecurityPipeline.sign_and_conceal(
@@ -78,7 +80,6 @@ class SecurityPipeline:
         shared_secret, kyber_ct = KyberEngine.encapsulate(recipient_kyber_pk)
         subkeys = derive_subkeys_from_kyber(shared_secret)
         payload_key = subkeys["payload_key"]
-        stego_seed = subkeys["stego_seed"]
         integrity_key = subkeys["integrity_key"]
 
         # Step 3: Cryptographic Routing
@@ -87,69 +88,74 @@ class SecurityPipeline:
             "type": data_type,
             "operation_mode": "encryption",
             "cipher": preferred_cipher,
+            "stego_method": "Ghosty-byte",
             "filename": filename or "secret_payload",
             "sha256_digest": sha256_digest
         }
-        
+
         signature_b64 = None
         signer_fingerprint = None
         ecdh_pub_pem_b64 = None
 
         if data_type == "bulk":
-            # Direct high-speed AEAD
             if preferred_cipher == "aes_gcm":
                 ciphertext, _, nonce = SymmetricEngine.encrypt_aes_gcm(data_bytes, payload_key)
             else:
                 ciphertext, _, nonce = SymmetricEngine.encrypt_chacha20(data_bytes, payload_key)
 
         elif data_type == "sensitive":
-            # Direct sensitive credential encryption with Kyber payload key
             if preferred_cipher == "aes_gcm":
                 ciphertext, _, nonce = SymmetricEngine.encrypt_aes_gcm(data_bytes, payload_key)
             else:
                 ciphertext, _, nonce = SymmetricEngine.encrypt_chacha20(data_bytes, payload_key)
-                
-            # Generate ephemeral ECDH audit token
+
             priv_ecdh, pub_ecdh_pem = ECDHEngine.generate_keypair()
-            ecdh_pub_pem_b64 = base64.b64encode(pub_ecdh_pem).decode('utf-8')
+            ecdh_pub_pem_b64 = base64.b64encode(pub_ecdh_pem).decode("utf-8")
             metadata["ecdh_pub"] = ecdh_pub_pem_b64
 
         elif data_type == "document":
-            # Sign document with ECDSA P-256 and bind to Kyber integrity_key
             envelope = ECDSAEngine.create_kyber_bound_signature_envelope(
                 document_bytes=data_bytes,
                 integrity_key=integrity_key
             )
             signature_b64 = envelope["sig"]
             signer_fingerprint = envelope["signer_pub_fingerprint"]
-            inner_packet = json.dumps(envelope).encode('utf-8')
+            inner_packet = json.dumps(envelope).encode("utf-8")
 
             if preferred_cipher == "aes_gcm":
                 ciphertext, _, nonce = SymmetricEngine.encrypt_aes_gcm(inner_packet, payload_key)
             else:
                 ciphertext, _, nonce = SymmetricEngine.encrypt_chacha20(inner_packet, payload_key)
-            
+
             metadata["has_signature"] = True
             metadata["signer_pub_fingerprint"] = signer_fingerprint
 
-        # Assemble unified payload structure
+        # Assemble unified encrypted payload package
         payload_package = {
             "meta": metadata,
-            "nonce": base64.b64encode(nonce).decode('utf-8'),
-            "ct": base64.b64encode(ciphertext).decode('utf-8')
+            "nonce": base64.b64encode(nonce).decode("utf-8"),
+            "ct": base64.b64encode(ciphertext).decode("utf-8")
         }
-        package_bytes = json.dumps(payload_package).encode('utf-8')
+        package_bytes = json.dumps(payload_package).encode("utf-8")
 
-        # Step 4: Select optimal cover image (custom or tiered landscape) & Stego Concealment
+        # Step 4: Select cover image & perform Ghosty-byte Zero-Distortion Coverless Mapping
         selected_cover_bytes, cover_meta = SecurityPipeline._ensure_cover_image_for_package(
             package_bytes, cover_image_bytes
         )
-        stego_image_bytes = StegoEngine.embed(selected_cover_bytes, package_bytes, stego_seed)
+        ghosty_res = StegoEngine.embed_ghosty_byte(selected_cover_bytes, package_bytes)
+        stego_image_bytes = ghosty_res["stego_image_bytes"]
 
         return {
             "operation_mode": "encryption",
+            "stego_method": "Ghosty-byte (Zero-Distortion Coverless)",
             "classification": classification,
             "stego_image_bytes": stego_image_bytes,
+            "ghosty_key_bytes": ghosty_res["ghosty_key_bytes"],
+            "ghosty_key_b64": ghosty_res["ghosty_key_b64"],
+            "ghosty_metrics": ghosty_res["metrics"],
+            "cover_sha256": ghosty_res["cover_sha256"],
+            "stego_sha256": ghosty_res["stego_sha256"],
+            "pixel_sha256": ghosty_res["pixel_sha256"],
             "cover_tier": cover_meta,
             "kyber_ciphertext_b64": KyberEngine.to_b64(kyber_ct),
             "signature_b64": signature_b64,
@@ -164,29 +170,37 @@ class SecurityPipeline:
     def extract_and_decrypt(
         stego_image_bytes: bytes,
         kyber_ciphertext_bytes: bytes,
-        recipient_kyber_sk: bytes
+        recipient_kyber_sk: bytes,
+        ghosty_key: Optional[Union[bytes, str]] = None,
     ) -> dict:
         """
         Complete Receiver Workflow (supports both Standard Encryption & Isolated Digital Signature):
           1. Decapsulate Kyber-768 ciphertext -> recover shared secret
-          2. Derive payload_key, stego_seed, and integrity_key via HKDF
-          3. Extract payload package from stego image using stego_seed
-          4. Decrypt ciphertext and/or verify Kyber-bound ECDSA digital signatures
+          2. Derive payload_key and integrity_key via HKDF
+          3. Reconstruct encrypted payload package via Ghosty-byte Zero-Distortion extraction
+          4. Decrypt AEAD ciphertext and/or verify Kyber-bound ECDSA digital signatures
         """
+        if not ghosty_key:
+            raise ValueError(
+                "Ghosty-byte Key (ghosty_key_b64) is required to extract coverless payloads."
+            )
+
         # Step 1: Kyber Decapsulation
         shared_secret = KyberEngine.decapsulate(recipient_kyber_sk, kyber_ciphertext_bytes)
         subkeys = derive_subkeys_from_kyber(shared_secret)
         payload_key = subkeys["payload_key"]
-        stego_seed = subkeys["stego_seed"]
         integrity_key = subkeys["integrity_key"]
 
-        # Step 2: Stego Extraction using the derived stego_seed
-        extracted_package_bytes = StegoEngine.extract(stego_image_bytes, stego_seed)
-        package = json.loads(extracted_package_bytes.decode('utf-8'))
+        # Step 2: Ghosty-byte Zero-Distortion Coverless Extraction
+        extracted_package_bytes = StegoEngine.extract_ghosty_byte(stego_image_bytes, ghosty_key)
+        package = json.loads(extracted_package_bytes.decode("utf-8"))
 
         metadata = package.get("meta", {})
         data_type = metadata.get("type", package.get("type", "bulk"))
-        operation_mode = metadata.get("operation_mode", package.get("operation_mode", "signature" if data_type == "signature" else "encryption"))
+        operation_mode = metadata.get(
+            "operation_mode",
+            package.get("operation_mode", "signature" if data_type == "signature" else "encryption")
+        )
         cipher_used = metadata.get("cipher", "chacha20")
 
         signature_b64 = None
@@ -206,7 +220,7 @@ class SecurityPipeline:
                 sig_verified = None
 
             elif data_type == "sensitive":
-                pub_ecdh_pem = base64.b64decode(metadata["ecdh_pub"])
+                _ = base64.b64decode(metadata["ecdh_pub"])
                 if cipher_used == "aes_gcm":
                     plaintext_bytes = SymmetricEngine.decrypt_aes_gcm(ciphertext, payload_key, nonce)
                 else:
@@ -219,7 +233,7 @@ class SecurityPipeline:
                 else:
                     decrypted_inner = SymmetricEngine.decrypt_chacha20(ciphertext, payload_key, nonce)
 
-                inner_data = json.loads(decrypted_inner.decode('utf-8'))
+                inner_data = json.loads(decrypted_inner.decode("utf-8"))
                 if "body" in inner_data:
                     plaintext_bytes = base64.b64decode(inner_data["body"])
                 elif "doc_b64" in inner_data:
@@ -258,21 +272,23 @@ class SecurityPipeline:
             signature_b64 = envelope.get("sig")
             signer_fingerprint = envelope.get("signer_pub_fingerprint")
         else:
-            raise ValueError("Malformed stego package format")
+            raise ValueError("Malformed Ghosty-byte stego package format")
 
         sha256_digest = ECDSAEngine.compute_sha256_digest(plaintext_bytes)
+        cover_sha256 = hashlib.sha256(stego_image_bytes).hexdigest()
 
-        # Attempt to decode as text for preview
         is_text = False
         text_preview = ""
         try:
-            text_preview = plaintext_bytes.decode('utf-8')
+            text_preview = plaintext_bytes.decode("utf-8")
             is_text = True
         except UnicodeDecodeError:
             text_preview = f"[Binary payload: {len(plaintext_bytes):,} bytes]"
 
         return {
             "operation_mode": operation_mode,
+            "stego_method": "Ghosty-byte (Zero-Distortion Coverless)",
+            "cover_sha256": cover_sha256,
             "metadata": metadata,
             "data_bytes": plaintext_bytes,
             "text_preview": text_preview,
@@ -295,13 +311,13 @@ class SecurityPipeline:
         receipt (.sig.json) without steganography or symmetric encryption overhead.
         """
         import datetime
-        import hashlib
+
         priv_pem, pub_pem = ECDSAEngine.generate_keypair()
         signature = ECDSAEngine.sign_document(data_bytes, priv_pem)
-        
+
         sha256_hash = hashlib.sha256(data_bytes).hexdigest()
-        sig_b64 = base64.b64encode(signature).decode('utf-8')
-        pub_b64 = base64.b64encode(pub_pem).decode('utf-8')
+        sig_b64 = base64.b64encode(signature).decode("utf-8")
+        pub_b64 = base64.b64encode(pub_pem).decode("utf-8")
 
         receipt = {
             "version": "1.0",
@@ -313,8 +329,8 @@ class SecurityPipeline:
             "data_sha256": sha256_hash,
             "signature_b64": sig_b64,
             "public_key_pem_b64": pub_b64,
-            "public_key_pem": pub_pem.decode('utf-8'),
-            "signer_public_key_pem": pub_pem.decode('utf-8'),
+            "public_key_pem": pub_pem.decode("utf-8"),
+            "signer_public_key_pem": pub_pem.decode("utf-8"),
             "algorithm": "ECDSA-P256-SHA256",
             "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat()
         }
@@ -350,8 +366,8 @@ class SecurityPipeline:
             ciphertext, _, nonce = SymmetricEngine.encrypt_chacha20(data_bytes, payload_key)
 
         return {
-            "ciphertext_b64": base64.b64encode(ciphertext).decode('utf-8'),
-            "nonce_b64": base64.b64encode(nonce).decode('utf-8'),
+            "ciphertext_b64": base64.b64encode(ciphertext).decode("utf-8"),
+            "nonce_b64": base64.b64encode(nonce).decode("utf-8"),
             "kyber_ciphertext_b64": KyberEngine.to_b64(kyber_ct),
             "cipher": preferred_cipher,
             "cipher_used": preferred_cipher,
@@ -387,7 +403,7 @@ class SecurityPipeline:
         is_text = False
         text_preview = ""
         try:
-            text_preview = plaintext.decode('utf-8')
+            text_preview = plaintext.decode("utf-8")
             is_text = True
         except UnicodeDecodeError:
             text_preview = f"[Binary payload: {len(plaintext):,} bytes]"
@@ -407,22 +423,19 @@ class SecurityPipeline:
         cover_image_bytes: bytes = None
     ) -> dict:
         """
-        Isolated Digital Signature Pipeline (with CRYSTALS-Kyber Key Encapsulation):
+        Isolated Digital Signature Pipeline (with CRYSTALS-Kyber Key Encapsulation & Ghosty-byte):
           1. Encapsulate a 32-byte post-quantum shared secret via CRYSTALS-Kyber (ML-KEM-768).
           2. Derive isolated subkeys (payload_key, stego_seed, integrity_key) via HKDF-SHA256.
           3. Sign payload with ECDSA P-256 (SHA-256) and cryptographically bind the
              verification public key and signature to Kyber's integrity_key (HMAC-SHA256).
           4. Encapsulate the signed envelope using the Kyber-derived key.
-          5. Conceal inside the PNG carrier using the Kyber-derived stego_seed.
+          5. Map onto the untouched PNG carrier via Ghosty-byte Zero-Distortion Coverless Engine.
         """
-        # Step 1: CRYSTALS-Kyber (ML-KEM-768) Post-Quantum Key Encapsulation
         shared_secret, kyber_ct = KyberEngine.encapsulate(recipient_kyber_pk)
         subkeys = derive_subkeys_from_kyber(shared_secret)
         payload_key = subkeys["payload_key"]
-        stego_seed = subkeys["stego_seed"]
         integrity_key = subkeys["integrity_key"]
 
-        # Step 2: Isolated Digital Signing & Kyber Key-Binding Envelope
         envelope = ECDSAEngine.create_kyber_bound_signature_envelope(
             document_bytes=data_bytes,
             integrity_key=integrity_key
@@ -432,14 +445,13 @@ class SecurityPipeline:
         signer_fingerprint = envelope["signer_pub_fingerprint"]
 
         inner_packet = json.dumps(envelope).encode("utf-8")
-
-        # Step 3: Encapsulate the signed envelope with the Kyber-derived key
         ciphertext, _, nonce = SymmetricEngine.encrypt_chacha20(inner_packet, payload_key)
 
         metadata = {
             "type": "signature",
             "operation_mode": "signature",
             "cipher": "kyber_ecdsa_p256",
+            "stego_method": "Ghosty-byte",
             "filename": filename or "signed_payload.txt",
             "has_signature": True,
             "sha256_digest": sha256_digest,
@@ -455,24 +467,37 @@ class SecurityPipeline:
         }
         package_bytes = json.dumps(payload_package).encode("utf-8")
 
-        # Step 4: Select optimal cover image (custom or tiered landscape) & Stego Concealment
         selected_cover_bytes, cover_meta = SecurityPipeline._ensure_cover_image_for_package(
             package_bytes, cover_image_bytes
         )
-        stego_image_bytes = StegoEngine.embed(selected_cover_bytes, package_bytes, stego_seed)
+        ghosty_res = StegoEngine.embed_ghosty_byte(selected_cover_bytes, package_bytes)
+        stego_image_bytes = ghosty_res["stego_image_bytes"]
 
         classification = {
             "type": "signature",
             "operation_mode": "signature",
             "size": len(data_bytes),
-            "reason": "Isolated Digital Signature pipeline selected: ECDSA P-256 non-repudiation with CRYSTALS-Kyber (ML-KEM-768) key encapsulation.",
-            "route": "Isolated Digital Signature (ECDSA P-256 + SHA-256) + CRYSTALS-Kyber (ML-KEM-768) Key Encapsulation"
+            "reason": (
+                "Isolated Digital Signature pipeline selected: ECDSA P-256 non-repudiation "
+                "with CRYSTALS-Kyber (ML-KEM-768) KEM and Ghosty-byte Zero-Distortion mapping."
+            ),
+            "route": (
+                "Isolated Digital Signature (ECDSA P-256 + SHA-256) + "
+                "CRYSTALS-Kyber (ML-KEM-768) + Ghosty-byte Coverless"
+            )
         }
 
         return {
             "operation_mode": "signature",
+            "stego_method": "Ghosty-byte (Zero-Distortion Coverless)",
             "classification": classification,
             "stego_image_bytes": stego_image_bytes,
+            "ghosty_key_bytes": ghosty_res["ghosty_key_bytes"],
+            "ghosty_key_b64": ghosty_res["ghosty_key_b64"],
+            "ghosty_metrics": ghosty_res["metrics"],
+            "cover_sha256": ghosty_res["cover_sha256"],
+            "stego_sha256": ghosty_res["stego_sha256"],
+            "pixel_sha256": ghosty_res["pixel_sha256"],
             "cover_tier": cover_meta,
             "kyber_ciphertext_b64": KyberEngine.to_b64(kyber_ct),
             "signature_b64": signature_b64,
@@ -487,7 +512,8 @@ class SecurityPipeline:
     def extract_and_verify(
         stego_image_bytes: bytes,
         kyber_ciphertext_bytes: bytes,
-        recipient_kyber_sk: bytes
+        recipient_kyber_sk: bytes,
+        ghosty_key: Optional[Union[bytes, str]] = None,
     ) -> dict:
         """
         Dedicated alias for extracting and verifying a Kyber-encapsulated Digital Signature package.
@@ -495,5 +521,6 @@ class SecurityPipeline:
         return SecurityPipeline.extract_and_decrypt(
             stego_image_bytes=stego_image_bytes,
             kyber_ciphertext_bytes=kyber_ciphertext_bytes,
-            recipient_kyber_sk=recipient_kyber_sk
+            recipient_kyber_sk=recipient_kyber_sk,
+            ghosty_key=ghosty_key,
         )

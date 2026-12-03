@@ -21,7 +21,7 @@ if __name__ == "__main__":
     print(f"  Post-Quantum:  NIST FIPS 203 ML-KEM-768 (CRYSTALS-Kyber)")
     print(f"  Symmetric:     ChaCha20-Poly1305 (Constant-Time ARX) / AES-256-GCM")
     print(f"  Signatures:    ECDSA P-256 Digital Signatures")
-    print(f"  Steganography: Higher-Bit Invariant Gradient (HBIG) Edge Steganography")
+    print(f"  Steganography: Ghosty-byte (Zero-Distortion Coverless — PSNR ∞, SSIM 1.0)")
     print("=" * 70)
     
     uvicorn.run("app.main:app", host="127.0.0.1", port=port, reload=True)

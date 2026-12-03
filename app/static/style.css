@@ -1782,6 +1782,13 @@ textarea.form-input {
   letter-spacing: 0.05em;
 }
 
+.ghosty-key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 .small-preview .stego-preview {
   max-height: 160px;
 }
@@ -3744,6 +3751,319 @@ textarea.form-input {
   text-security: disc !important;
   font-family: var(--font-mono) !important;
   letter-spacing: 0.12em;
+}
+
+/* ========================================================
+   CLEAN TOKEN ACTION LIST & INFO POPOVERS (ENCODE / DECODE)
+   ======================================================== */
+.required-tokens-card {
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+}
+
+.required-tokens-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.required-tokens-header h4 {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: 0.02em;
+}
+
+.required-tokens-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.token-action-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.token-action-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+.token-copy-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--theme-accent-border);
+  background: linear-gradient(135deg, rgba(var(--accent-rgb, 0, 240, 255), 0.12) 0%, var(--bg-surface) 100%);
+  color: var(--text-primary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-align: start;
+}
+
+.token-copy-btn:hover {
+  border-color: var(--accent-primary);
+  background: linear-gradient(135deg, rgba(var(--accent-rgb, 0, 240, 255), 0.2) 0%, var(--bg-surface) 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+}
+
+.token-copy-btn.copied {
+  border-color: var(--accent-emerald);
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--accent-emerald);
+}
+
+.token-copy-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.token-size-pill {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.token-copy-btn.copied .token-size-pill {
+  color: var(--accent-emerald);
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.token-info-btn {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  align-self: center;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-style: italic;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.token-info-btn:hover,
+.token-info-btn.active {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+  background: rgba(var(--accent-rgb, 0, 240, 255), 0.12);
+}
+
+.token-info-popover {
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--theme-accent-border);
+  border-inline-start: 3px solid var(--accent-primary);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  animation: fadeInDown 0.16s ease-out;
+}
+
+@keyframes fadeInDown {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Decode Page: Simplified Token Paste List */
+.decrypt-token-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin-top: 0.75rem;
+}
+
+.decrypt-token-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+}
+
+.decrypt-token-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.decrypt-token-label-row label {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.decrypt-token-label-row .token-info-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 0.72rem;
+}
+
+.decrypt-token-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.decrypt-token-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.82rem;
+  padding: 0.55rem 0.75rem;
+}
+
+.token-paste-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.token-paste-btn.pasted {
+  background: var(--accent-emerald) !important;
+  border-color: var(--accent-emerald) !important;
+  color: #ffffff !important;
+}
+
+/* Minimalist Key/Token Action Row & Gray-to-Green Checkmark Indicator */
+.step-title-with-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 0.5rem;
+}
+
+.step-title-with-info .card-title {
+  margin-bottom: 0;
+}
+
+.step-title-with-info .token-info-btn {
+  width: 26px;
+  height: 26px;
+  font-size: 0.74rem;
+}
+
+.key-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+}
+
+.compact-action-row {
+  padding: 0.45rem 0.6rem;
+  background: var(--bg-surface);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.key-action-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.decrypt-token-title {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.token-check-dot {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  align-self: center;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #64748b;
+  border: 1.5px solid rgba(100, 116, 139, 0.55);
+  background: rgba(100, 116, 139, 0.12);
+  transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  user-select: none;
+}
+
+.token-check-dot.is-done {
+  color: #10b981;
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.18);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+  transform: scale(1.06);
+}
+
+.token-action-row .token-check-dot {
+  width: 30px;
+  height: 30px;
+  font-size: 0.88rem;
+}
+
+@media (max-width: 600px) {
+  .token-copy-btn {
+    padding: 0.65rem 0.75rem;
+    font-size: 0.8rem;
+  }
+  .key-action-row {
+    padding: 0.55rem 0.65rem;
+  }
 }
 
 /* ========================================================
@@ -6185,7 +6505,7 @@ textarea.form-input {
   color: #34d399;
 }
 
-/* Scene 3: Spatial LSB Steganography Pixel Matrix */
+/* Scene 3: Ghosty-byte Zero-Distortion Coverless Pixel Matrix */
 .stego-prng-seed,
 .stego-metrics-pill {
   display: flex;

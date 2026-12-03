@@ -93,7 +93,7 @@ def evaluate_security_intent(
         effective_type = "bulk" if size > BULK_THRESHOLD else "sensitive"
     else:
         pipeline_target = "full_hybrid"
-        route_desc = f"Full Multi-Level Hybrid Protection (Kyber-768 + {active_cipher.upper()} + Adaptive Steganography)"
+        route_desc = f"Full Multi-Level Hybrid Protection (Kyber-768 + {active_cipher.upper()} + Ghosty-byte Coverless)"
         if is_financial:
             effective_type = "sensitive"
         elif size > BULK_THRESHOLD:
@@ -112,7 +112,16 @@ def evaluate_security_intent(
         "route_desc": route_desc,
         "type": effective_type,
         "size": size,
-        "filename": filename
+        "filename": filename,
+        "stego_method": "Ghosty-byte (Zero-Distortion Coverless)" if pipeline_target == "full_hybrid" else "None",
+        "cover_requirements": {
+            "mode": "coverless_bit_entropy",
+            "min_dimensions": "8x8",
+            "requires_bit_diversity": True,
+            "distortion_pct": 0.0,
+            "psnr": "Infinity",
+            "ssim": 1.0,
+        } if pipeline_target == "full_hybrid" else None,
     }
 
 

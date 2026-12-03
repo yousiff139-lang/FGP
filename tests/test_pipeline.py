@@ -1,6 +1,7 @@
 """
-Integration Tests for Unified SecurityPipeline (Encrypt + Stego + Decrypt).
+Integration Tests for Unified SecurityPipeline (Kyber-768 + AEAD/ECDSA + Ghosty-byte Coverless).
 """
+import hashlib
 import pytest
 from app.kyber_pqc import KyberEngine
 from app.pipeline import SecurityPipeline
@@ -27,6 +28,10 @@ def test_pipeline_bulk_chacha20(recipient_keypair):
 
     assert "stego_image_bytes" in result
     assert "kyber_ciphertext_b64" in result
+    assert "ghosty_key_b64" in result
+    assert result["ghosty_metrics"]["distortion_pct"] == 0.0
+    assert result["ghosty_metrics"]["psnr"] == "Infinity"
+    assert result["ghosty_metrics"]["ssim"] == 1.0
 
     stego_img = result["stego_image_bytes"]
     kyber_ct = KyberEngine.from_b64(result["kyber_ciphertext_b64"])
@@ -34,7 +39,8 @@ def test_pipeline_bulk_chacha20(recipient_keypair):
     decrypted = SecurityPipeline.extract_and_decrypt(
         stego_image_bytes=stego_img,
         kyber_ciphertext_bytes=kyber_ct,
-        recipient_kyber_sk=sk
+        recipient_kyber_sk=sk,
+        ghosty_key=result["ghosty_key_b64"],
     )
 
     assert decrypted["data_bytes"] == payload
@@ -59,7 +65,8 @@ def test_pipeline_bulk_aes_gcm(recipient_keypair):
     decrypted = SecurityPipeline.extract_and_decrypt(
         stego_image_bytes=stego_img,
         kyber_ciphertext_bytes=kyber_ct,
-        recipient_kyber_sk=sk
+        recipient_kyber_sk=sk,
+        ghosty_key=result["ghosty_key_b64"],
     )
 
     assert decrypted["data_bytes"] == payload
@@ -86,7 +93,8 @@ def test_pipeline_sensitive_route(recipient_keypair):
     decrypted = SecurityPipeline.extract_and_decrypt(
         stego_image_bytes=stego_img,
         kyber_ciphertext_bytes=kyber_ct,
-        recipient_kyber_sk=sk
+        recipient_kyber_sk=sk,
+        ghosty_key=result["ghosty_key_b64"],
     )
 
     assert decrypted["data_bytes"] == payload
@@ -112,17 +120,18 @@ def test_pipeline_document_ecdsa_signature(recipient_keypair):
     decrypted = SecurityPipeline.extract_and_decrypt(
         stego_image_bytes=stego_img,
         kyber_ciphertext_bytes=kyber_ct,
-        recipient_kyber_sk=sk
+        recipient_kyber_sk=sk,
+        ghosty_key=result["ghosty_key_b64"],
     )
 
     assert decrypted["data_bytes"] == doc
     assert decrypted["signature_verified"] is True
 
 
-def test_pipeline_custom_cover_image(recipient_keypair):
+def test_pipeline_custom_cover_image_zero_distortion(recipient_keypair):
     pk, sk = recipient_keypair
     custom_cover = StegoEngine.create_default_cover(width=300, height=300)
-    payload = b"Testing custom carrier image embedding."
+    payload = b"Testing custom carrier image Ghosty-byte zero-distortion mapping."
 
     result = SecurityPipeline.process_and_conceal(
         data_bytes=payload,
@@ -132,12 +141,16 @@ def test_pipeline_custom_cover_image(recipient_keypair):
     )
 
     stego_img = result["stego_image_bytes"]
+    # Zero-distortion hash identity check
+    assert hashlib.sha256(custom_cover).hexdigest() == hashlib.sha256(stego_img).hexdigest()
+
     kyber_ct = KyberEngine.from_b64(result["kyber_ciphertext_b64"])
 
     decrypted = SecurityPipeline.extract_and_decrypt(
         stego_image_bytes=stego_img,
         kyber_ciphertext_bytes=kyber_ct,
-        recipient_kyber_sk=sk
+        recipient_kyber_sk=sk,
+        ghosty_key=result["ghosty_key_b64"],
     )
 
     assert decrypted["data_bytes"] == payload
@@ -156,12 +169,13 @@ def test_pipeline_wrong_recipient_sk(recipient_keypair):
     stego_img = result["stego_image_bytes"]
     kyber_ct = KyberEngine.from_b64(result["kyber_ciphertext_b64"])
 
-    # Wrong secret key recovers different shared secret -> wrong stego seed or wrong decryption key
+    # Wrong secret key recovers different shared secret -> AEAD decryption fails
     with pytest.raises(Exception):
         SecurityPipeline.extract_and_decrypt(
             stego_image_bytes=stego_img,
             kyber_ciphertext_bytes=kyber_ct,
-            recipient_kyber_sk=wrong_sk
+            recipient_kyber_sk=wrong_sk,
+            ghosty_key=result["ghosty_key_b64"],
         )
 
 
@@ -180,6 +194,7 @@ def test_isolated_digital_signature_pipeline_with_kyber(recipient_keypair):
     assert result["signature_b64"] is not None
     assert result["sha256_digest"] is not None
     assert result["signer_pub_fingerprint"] is not None
+    assert result["ghosty_key_b64"] is not None
 
     stego_img = result["stego_image_bytes"]
     kyber_ct = KyberEngine.from_b64(result["kyber_ciphertext_b64"])
@@ -187,7 +202,8 @@ def test_isolated_digital_signature_pipeline_with_kyber(recipient_keypair):
     verified = SecurityPipeline.extract_and_verify(
         stego_image_bytes=stego_img,
         kyber_ciphertext_bytes=kyber_ct,
-        recipient_kyber_sk=sk
+        recipient_kyber_sk=sk,
+        ghosty_key=result["ghosty_key_b64"],
     )
 
     assert verified["operation_mode"] == "signature"
@@ -196,4 +212,3 @@ def test_isolated_digital_signature_pipeline_with_kyber(recipient_keypair):
     assert verified["signature_verified"] is True
     assert verified["kyber_binding_verified"] is True
     assert verified["sha256_digest"] == result["sha256_digest"]
-

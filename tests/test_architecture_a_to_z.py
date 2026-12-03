@@ -5,7 +5,7 @@ Tests the entire Post-Quantum Steganographic Cryptosystem:
 2. Module B: Symmetric AEAD Ciphers (ChaCha20-Poly1305 & AES-256-GCM) with Tamper Resistance
 3. Module C: Elliptic Curve Cryptography (ECDH Secret Agreement & ECDSA Digital Signatures)
 4. Module D: Memory-Hard Argon2id Engine (Password Hashing, Verification & KDF)
-5. Module E: Content-Adaptive Steganography (Sobel Operator Edge Detection & LSB Embedding)
+5. Module E: Ghosty-byte Zero-Distortion Coverless Steganography (CSPRNG Offset-Mapping + 1-8 Bit Matching)
 6. Module F: Payload Classification Engine & Financial Policy Auto-Enforcement
 7. Module G: Public Identity Directory, Fingerprinting & Mutual SAS Safety Numbers
 8. Module H: Direct Peer E2EE Inbox Dispatch & 1-Click Decryption Workflow (Alice -> Bob)
@@ -14,6 +14,7 @@ Tests the entire Post-Quantum Steganographic Cryptosystem:
 11. Module K: Audit Trail Logging & Zero-Database Guarantee
 """
 
+import hashlib
 import io
 import os
 import json
@@ -132,10 +133,10 @@ def test_a_to_z_architecture():
     print("  [OK] Argon2id memory-hard hashing & key derivation verified.")
 
     # -------------------------------------------------------------
-    # 5. MODULE E: CONTENT-ADAPTIVE SOBEL EDGE STEGANOGRAPHY
+    # 5. MODULE E: GHOSTY-BYTE ZERO-DISTORTION COVERLESS STEGANOGRAPHY
     # -------------------------------------------------------------
-    print("\n[E] Testing Content-Adaptive Sobel Edge Steganography...")
-    # Generate structured textured image
+    print("\n[E] Testing Ghosty-byte Zero-Distortion Coverless Steganography...")
+    # Generate structured high-entropy image
     w, h = 200, 200
     arr = np.zeros((h, w, 3), dtype=np.uint8)
     for y in range(h):
@@ -146,15 +147,21 @@ def test_a_to_z_architecture():
     Image.fromarray(arr).save(buf, format="PNG")
     carrier_bytes = buf.getvalue()
 
-    stego_payload = b"POST_QUANTUM_DEFENSE_TOP_SECRET_PAYLOAD_CONCEALED_IN_EDGES"
-    stego_seed = os.urandom(32)
+    stego_payload = b"POST_QUANTUM_DEFENSE_TOP_SECRET_PAYLOAD_MAPPED_VIA_GHOSTY_BYTE"
 
-    stego_png = StegoEngine.embed(carrier_bytes, stego_payload, stego_seed)
-    assert len(stego_png) > 0, "Stego embed produced empty PNG"
+    ghosty_res = StegoEngine.embed_ghosty_byte(carrier_bytes, stego_payload)
+    stego_png = ghosty_res["stego_image_bytes"]
+    assert len(stego_png) > 0, "Ghosty-byte embed produced empty PNG"
+    assert hashlib.sha256(carrier_bytes).hexdigest() == hashlib.sha256(stego_png).hexdigest(), (
+        "Zero-distortion violation: cover hash != stego hash!"
+    )
+    assert ghosty_res["metrics"]["distortion_pct"] == 0.0
+    assert ghosty_res["metrics"]["psnr"] == "Infinity"
+    assert ghosty_res["metrics"]["ssim"] == 1.0
 
-    extracted_payload = StegoEngine.extract(stego_png, stego_seed)
-    assert extracted_payload == stego_payload, "Stego extracted payload mismatch"
-    print("  [OK] Sobel Edge Detection and LSB interleaving/extraction verified.")
+    extracted_payload = StegoEngine.extract_ghosty_byte(stego_png, ghosty_res["ghosty_key_b64"])
+    assert extracted_payload == stego_payload, "Ghosty-byte extracted payload mismatch"
+    print("  [OK] Ghosty-byte Zero-Distortion (0% distortion, 100% SHA-256 match) verified.")
 
     # -------------------------------------------------------------
     # 6. MODULE F: CLASSIFIER & FINANCIAL SENSITIVITY ENFORCEMENT
@@ -266,9 +273,10 @@ def test_a_to_z_architecture():
     assert bob_pkg["recipient"] == "bob"
     trans_id = bob_pkg["id"]
 
-    # Bob performs 1-Click Decryption using his local private key
+    # Bob performs 1-Click Decryption using his local private key + Ghosty-byte Key
     dec_form = {
         "stego_image_b64": bob_pkg["stego_image_b64"],
+        "ghosty_key_b64": bob_pkg["ghosty_key_b64"],
         "kyber_ciphertext_b64": bob_pkg["kyber_ciphertext_b64"],
         "recipient_kyber_sk_b64": KyberEngine.to_b64(bob_k_sk)
     }

@@ -70,12 +70,15 @@ def test_api_encrypt_and_decrypt_roundtrip(client):
     enc_data = enc_resp.json()
     assert "stego_image_b64" in enc_data
     assert "kyber_ciphertext_b64" in enc_data
+    assert "ghosty_key_b64" in enc_data
+    assert enc_data["ghosty_metrics"]["distortion_pct"] == 0.0
 
     # 3. Decrypt
     dec_resp = client.post(
         "/api/decrypt",
         data={
             "stego_image_b64": enc_data["stego_image_b64"],
+            "ghosty_key_b64": enc_data["ghosty_key_b64"],
             "kyber_ciphertext_b64": enc_data["kyber_ciphertext_b64"],
             "recipient_kyber_sk_b64": sk_b64
         }
@@ -116,6 +119,7 @@ def test_api_sign_and_verify_roundtrip(client):
     assert sign_data["operation_mode"] == "signature"
     assert "stego_image_b64" in sign_data
     assert "kyber_ciphertext_b64" in sign_data
+    assert "ghosty_key_b64" in sign_data
     assert sign_data["signature_b64"] is not None
     assert sign_data["sha256_digest"] is not None
     assert sign_data["signer_pub_fingerprint"] is not None
@@ -125,6 +129,7 @@ def test_api_sign_and_verify_roundtrip(client):
         "/api/decrypt",
         data={
             "stego_image_b64": sign_data["stego_image_b64"],
+            "ghosty_key_b64": sign_data["ghosty_key_b64"],
             "kyber_ciphertext_b64": sign_data["kyber_ciphertext_b64"],
             "recipient_kyber_sk_b64": sk_b64,
             "username": "Receiver"
